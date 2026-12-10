@@ -793,6 +793,51 @@ h1 em{font-style:normal;font-size:17px;color:var(--ink-3);font-weight:400;margin
 .pop .gridp.due button{position:relative}
 .pop .gridp .x{position:absolute;top:-6px;right:-4px;min-width:20px;height:18px;padding:0 5px;border-radius:9px;background:var(--saude);color:#fff;font-size:11px;font-weight:700;line-height:18px}
 .pop .pfoot .btn:disabled{opacity:.35;pointer-events:none}
+/* Escolher dia (Cape · Componentes · Calendário) */
+.pop .opt .chev{font-size:18px;line-height:1;color:var(--ink-3);margin-right:2px}
+.pop.cal{width:300px;outline:0}
+.ctp{display:flex;align-items:center;gap:8px;padding:6px 6px 8px}
+.ctp span{font-size:12px;font-weight:600;color:var(--ink-3);text-transform:uppercase;letter-spacing:.06em}
+.cbk{display:flex;align-items:center;gap:4px;background:var(--side);border-radius:7px;padding:4px 6px;font-size:15px;line-height:12px;color:var(--ink-2)}
+.cbk kbd{font-size:9.5px;padding:2px 3px}
+.cfld{display:flex;align-items:center;gap:8px;margin:0 4px 6px;height:36px;padding:0 10px;border-radius:9px;box-shadow:inset 0 0 0 1px rgba(29,42,34,.14);color:var(--ink-3)}
+.cfld:focus-within{box-shadow:inset 0 0 0 1.5px var(--saude);color:var(--saude)}
+.cfld input{flex:1;min-width:0;border:0;outline:0;background:none;padding:0;font-size:14px;font-weight:600;color:var(--ink)}
+.cfld input::placeholder{color:#B9C1BB;font-weight:400}
+.cmn{display:flex;align-items:center;justify-content:space-between;padding:4px 4px 6px}
+.cmt b{font-size:14px;font-weight:600}.cmt small{color:var(--ink-3);font-weight:500;margin-left:4px;font-size:12px}
+.car{width:28px;height:28px;border-radius:8px;background:var(--surface);box-shadow:var(--ring);font-size:15px;color:var(--ink-2)}
+.car:disabled{opacity:.35;pointer-events:none}
+.cwk,.cgd{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;padding:0 4px}
+.cwk i{font-style:normal;text-align:center;font-size:11px;font-weight:600;color:var(--ink-3);padding:2px 0 4px}
+.cgd .c{position:relative;height:34px;display:grid;place-items:center;border-radius:9px;font-size:13.5px;font-weight:500;color:var(--ink)}
+.cgd .c.e{visibility:hidden}
+.cgd .c.p{color:#C9CFCA;pointer-events:none}
+.cgd .c.t{box-shadow:inset 0 0 0 1.5px var(--saude);color:#1D4D33;font-weight:700}
+.cgd .c.r{background:var(--saude-t);border-radius:0}
+.cgd .c.b{background:var(--side);font-weight:700;box-shadow:none;padding-bottom:8px}
+.cgd .c.b em{position:absolute;bottom:2px;font-style:normal;font-size:9px;font-weight:600;color:var(--ink-3)}
+.cgd .c.s{background:var(--saude);color:#fff;font-weight:700;box-shadow:none}
+.cgd .c.k{box-shadow:inset 0 0 0 1.5px var(--ink);font-weight:700}
+.cgd .c u{position:absolute;bottom:4px;left:50%;width:4px;height:4px;margin-left:-2px;border-radius:50%;background:rgba(29,42,34,.25)}
+.cgd .c u.l3{background:var(--ink-2)}.cgd .c.t u{background:var(--saude)}
+@media (hover:hover){.cgd .c:not(.s):not(.p):not(.b):hover{background:rgba(29,42,34,.05)}.car:hover{background:var(--side)}}
+.cft{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px;padding:10px 6px 4px;box-shadow:inset 0 1px 0 var(--hair-2)}
+.cpv{display:flex;flex-direction:column;gap:1px;min-width:0}.cpv b{font-size:14px;font-weight:600}.cpv small{font-size:12px;color:var(--ink-3)}
+.cpv.no b{color:var(--red);font-weight:500;font-size:13px}
+.cft .btn{display:flex;gap:7px;align-items:center;padding:7px 10px 7px 12px;font-size:13px}
+.cft .btn kbd{background:rgba(255,255,255,.14);color:rgba(255,255,255,.75);box-shadow:none}
+.cft .btn:disabled{opacity:.35;pointer-events:none}
+@media (max-width:899px){
+  .pop.cal{left:0!important;right:0;top:auto!important;bottom:0;width:auto;max-height:92dvh;padding:8px 18px calc(30px + env(safe-area-inset-bottom));border-radius:22px 22px 0 0}
+  .pop.cal::before{content:"";display:block;width:38px;height:5px;border-radius:3px;background:rgba(29,42,34,.15);margin:0 auto 8px}
+  .pop.cal .cbk kbd,.pop.cal .cft .btn kbd{display:none}
+  .pop.cal .cfld{height:44px}.pop.cal .cfld input{font-size:16px}
+  .pop.cal .cgd .c{height:44px;font-size:15.5px}
+  .pop.cal .cft{flex-direction:column;align-items:stretch;gap:12px}
+  .pop.cal .cft .btn{justify-content:center;height:48px;font-size:15px;border-radius:12px}
+  #pop-layer:has(.pop.cal) .pop-scrim{background:rgba(18,26,21,.4)}
+}
 /* Prazo · Até uma hora (Cape 6.5c/6.5d): detalhe do Mesmo dia */
 .ate{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:9px;background:var(--saude-t);box-shadow:inset 2px 0 0 var(--saude)}
 .ate>b{font-size:13px;font-weight:600;color:#1D4D33}

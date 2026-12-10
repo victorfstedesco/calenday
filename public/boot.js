@@ -85,7 +85,7 @@ async function bulk(kind, anchor) {
     } catch (e) { fail(e); }
   };
   if (kind === 'clear') { S.picked.clear(); return render(); }
-  if (kind === 'day') return openPop(anchor, dayMenuHtml('Dar um dia', false), v => { closePop(); const d = pickDay(v); run({ start_date: d, end_date: d }); });
+  if (kind === 'day') return openDayPop(anchor, 'Dar um dia', false, null, d => run({ start_date: d, end_date: d }));
   if (kind === 'horizon') return openHorizonPop(anchor, null, v => run({ horizon: v }));
   if (kind === 'cat') return openPop(anchor, catMenuHtml(null), v => { closePop(); run({ category: v === 'none' ? '' : v }); });
   if (kind === 'done') {
@@ -327,7 +327,7 @@ document.addEventListener('keydown', e => {
   if ($('pop-layer').querySelector('.pal')) return;
   if ($('pop-layer').querySelector('.pop')) {
     const pop = $('pop-layer').querySelector('.pop');
-    if (e.key === 'Escape') { e.preventDefault(); closePop(); if (NT.open) $('nt-title').focus(); return; }
+    if (e.key === 'Escape') { e.preventDefault(); if (pop._esc && pop._esc()) return; closePop(); if (NT.open) $('nt-title').focus(); return; }
     if (pop._keys && !typing && pop._keys(e)) return;
     return;
   }

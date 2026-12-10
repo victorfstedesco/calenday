@@ -323,7 +323,16 @@ function dayMenuHtml(title = 'Mudar para', withNone = true, cur) {
     ${optRow(we, 'Fim de semana', `${dayShort(we)} · ${loadWord(we)}`, 'W', loadBars(we), cur === we)}
     ${optRow(nw, 'Próxima semana', `${dayShort(nw)} · ${loadWord(nw)}`, 'N', loadBars(nw), cur === nw)}
     ${withNone ? optRow('none', 'Sem data', 'fica esperando, sem atrasar', 'D', '', cur === '') : ''}
-    <hr><label class="opt"><span class="w"><span>Escolher dia…</span></span><input type="date"></label>`;
+    <hr>${calRow()}`;
+}
+/* "Escolher dia…" abre o calendário no mesmo popover (Cape · Componentes) */
+const calRow = () => `<button class="opt go-cal" data-pick="cal" data-key="e"><span class="w"><span>Escolher dia…</span></span><span class="chev">›</span><kbd>E</kbd></button>`;
+function openDayPop(anchor, title, withNone, cur, apply, popOpts = {}) {
+  const pop = openPop(anchor, dayMenuHtml(title, withNone, cur), v => {
+    if (v === 'cal') return openCalStep(pop, { title, mode: 'day', cur, btn: title === 'Dar um dia' ? 'Dar' : 'Mudar', onDone: ds => { closePop(); apply(ds); }, onBack: () => openDayPop(anchor, title, withNone, cur, apply, popOpts) });
+    closePop(); apply(pickDay(v));
+  }, popOpts);
+  return pop;
 }
 const pickDay = v => v === 'none' ? '' : v.startsWith('date:') ? v.slice(5) : v;
 function catMenuHtml(cur, withAll) {
@@ -333,7 +342,7 @@ function catMenuHtml(cur, withAll) {
     ${withAll ? '' : `<button class="opt${!cur ? ' on' : ''}" data-pick="none" data-key="0">${catIcon(null, 24)}<span class="w"><span>Nenhuma</span></span><kbd>0</kbd></button>`}`;
 }
 function openMoveMenu(anchor, it, ds) {
-  openPop(anchor, dayMenuHtml('Mudar para', true, isUndated(it) ? '' : ds), v => { closePop(); moveTo(it.id, pickDay(v)); }, { alignRight: true });
+  openDayPop(anchor, 'Mudar para', true, isUndated(it) ? '' : ds, d => moveTo(it.id, d), { alignRight: true });
 }
 function openRowMenu(anchor, it, ds) {
   const html = `${optRow('open', 'Abrir', '', '↵')}
@@ -410,10 +419,11 @@ function openDuePop(anchor, it) {
   };
   const pop = openPop(anchor, `<div class="h"><span>Prazo</span><span class="dv">${val()}</span></div>
     <div class="gridp due">${grid()}</div><div class="due-ate"></div><hr>
-    <label class="opt"><span class="w"><span>Escolher dia…</span></span><input type="date" value="${cur || ''}"></label>
+    ${calRow()}
     ${optRow('none', 'Sem prazo', 'passa adiante sem cobrança', 'S', '', !hasDue(it))}
     ${hasDue(it) ? `<hr>${optRow('nag', it.nag ? 'Parar de insistir' : 'Insistir até concluir', 'aviso a cada 30 min', 'I', '', !!it.nag)}` : ''}
     <div class="pfoot"><span></span><button class="btn dark" data-pick="ok" disabled>Salvar</button></div>`, v => {
+    if (v === 'cal') return openCalStep(pop, { title: 'Prazo', mode: 'due', base, cur, btn: 'Salvar', onDone: ds => { steps = null; save(ds); }, onBack: () => openDuePop(anchor, it) });
     if (v === 'same') { const was = same(); steps = []; paint(); if (!was) focusHour(); return; }
     if (v.startsWith('step:')) { steps = [...(steps || []), Number(v.slice(5))]; return paint(); }
     if (v === 'ok') return steps && save(stepsDate(base, steps));
@@ -632,7 +642,7 @@ function detailAction(act, el) {
     case 'tomorrow': return moveTo(it.id, shift(t, 1));
     case 'today': return moveTo(it.id, t);
     case 'undate': return moveTo(it.id, '');
-    case 'day': return openPop(el, dayMenuHtml('Dia', true, isUndated(it) ? '' : it.start_date), v => { closePop(); moveTo(it.id, pickDay(v)); });
+    case 'day': return openDayPop(el, 'Dia', true, isUndated(it) ? '' : it.start_date, d => moveTo(it.id, d));
     case 'time': return openTimePop(el, it);
     case 'due': return openDuePop(el, it);
     case 'dur': return openDurPop(el, it.duration || 0, v => patchItem(it.id, { duration: v || '' }));

@@ -17,6 +17,20 @@ As telas são duas leituras do mesmo conjunto: o **calendário** mostra tudo que
 tem data, a **lista** mostra tudo com agrupamento por prazo. Marcar uma tarefa
 como feita reflete nos dois lugares.
 
+### Redesign (branch victorfstedesco/redesign)
+
+Visual novo com sidebar viva (card "Agora", mini gráficos e o galho da preguiça),
+Lista com faixa de 14 dias, Dia, Semana (arrastar entre dias), Mês, Sem data,
+Concluídas e Ajustes. Concluir solta folhas; fechar o dia (3+ tarefas) faz chover folhas.
+
+Compatível com o banco antigo — só migrações aditivas:
+- `items.category` (trabalho, casa, saude, estudos, eventos). Itens antigos sem
+  categoria: compromisso aparece como Eventos, tarefa fica neutra.
+- `items.duration` (minutos, opcional).
+- `start_date` vazio = tarefa **Sem data** (não avisa, não repete).
+- `PATCH /api/items/:id` para mudanças parciais (dia, horário, categoria…) sem mexer no conteúdo.
+  O `PUT` agora mantém o conteúdo quando ele não é enviado.
+
 ### Régua do dia
 
 Ao selecionar um dia, os itens aparecem numa régua de horas: **horizontal no

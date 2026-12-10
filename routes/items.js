@@ -69,6 +69,19 @@ function plainText(blocks) {
     .slice(0, 1000) || null;
 }
 
+const CATEGORIES = new Set(['trabalho', 'casa', 'saude', 'estudos', 'eventos']);
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+function cleanCategory(v, fallback) {
+  if (v === undefined) return fallback;
+  return CATEGORIES.has(v) ? v : null;
+}
+function cleanDuration(v, fallback) {
+  if (v === undefined) return fallback;
+  const n = Math.round(Number(v));
+  return Number.isFinite(n) && n > 0 && n <= 24 * 60 ? n : null;
+}
+
 function attachFiles(items, userId) {
   if (items.length === 0) return items;
   const ids = items.map(i => i.id);
@@ -118,25 +131,26 @@ router.post('/', upload.array('photos', 6), (req, res) => {
   const b = req.body;
   const title = (b.title || '').trim();
   if (!title) return res.status(400).json({ error: 'Título é obrigatório' });
-  if (!b.start_date) return res.status(400).json({ error: 'Data é obrigatória' });
-
-  const kind = b.kind === 'task' ? 'task' : 'event';
-  const start = b.start_date;
-  let end = b.end_date || start;
+  // sem data (start_date vazio) é uma tarefa que ainda não tem dia: fica na lista "Sem data"
+  const start = DATE_RE.test(b.start_date || '') ? b.start_date : '';
+  const kind = b.kind === 'event' && start ? 'event' : 'task';
+  let end = start ? (DATE_RE.test(b.end_date || '') ? b.end_date : start) : '';
   if (end < start) end = start;
-  const time = b.time ? b.time : null;
+  const time = start && TIME_RE.test(b.time || '') ? b.time : null;
   // hora de fim só existe se houver hora de início, e precisa ser depois dela
   let endTime = time && b.end_time && b.end_time > time ? b.end_time : null;
 
   const blocks = resolveBlocks(b.content, req.files || []);
-  const repeat = Object.keys(R.REPEATS).includes(b.repeat) ? b.repeat : 'none';
+  const repeat = start && Object.keys(R.REPEATS).includes(b.repeat) ? b.repeat : 'none';
   const priority = [0, 1, 2].includes(Number(b.priority)) ? Number(b.priority) : 1;
   const nag = b.nag === 'true' || b.nag === true || b.nag === '1' ? 1 : 0;
+  const category = cleanCategory(b.category, null);
+  const duration = cleanDuration(b.duration, null);
 
   const info = db.prepare(`
-    INSERT INTO items (user_id, kind, title, description, content, start_date, end_date, time, end_time, repeat, priority, nag)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(req.userId, kind, title, plainText(blocks), JSON.stringify(blocks), start, end, time, endTime, repeat, priority, nag);
+    INSERT INTO items (user_id, kind, title, description, content, start_date, end_date, time, end_time, repeat, priority, nag, category, duration)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(req.userId, kind, title, plainText(blocks), JSON.stringify(blocks), start, end, time, endTime, repeat, priority, nag, category, duration);
 
   const itemId = info.lastInsertRowid;
   const ins = db.prepare('INSERT INTO attachments (item_id, user_id, path, original_name, block_id) VALUES (?, ?, ?, ?, ?)');
@@ -153,29 +167,34 @@ router.put('/:id', upload.array('photos', 6), (req, res) => {
   if (!cur) return res.status(404).json({ error: 'Item não encontrado' });
 
   const b = req.body;
-  const start = b.start_date || cur.start_date;
-  let end = b.end_date || cur.end_date;
+  const start = b.start_date === undefined ? cur.start_date : (DATE_RE.test(b.start_date) ? b.start_date : '');
+  let end = start ? (DATE_RE.test(b.end_date || '') ? b.end_date : (cur.end_date || start)) : '';
   if (end < start) end = start;
   // time: '' limpa explicitamente, undefined mantém
   const time = b.time === undefined ? cur.time : (b.time === '' ? null : b.time);
   const rawEnd = b.end_time === undefined ? cur.end_time : (b.end_time === '' ? null : b.end_time);
   const endTime = time && rawEnd && rawEnd > time ? rawEnd : null;
 
-  const blocks = resolveBlocks(b.content, req.files || []);
+  // conteúdo ausente mantém o atual (antes ele era apagado)
+  const blocks = b.content === undefined
+    ? (() => { try { return JSON.parse(cur.content || '[]'); } catch { return []; } })()
+    : resolveBlocks(b.content, req.files || []);
 
-  const repeat = Object.keys(R.REPEATS).includes(b.repeat) ? b.repeat : cur.repeat;
+  const repeat = !start ? 'none' : (Object.keys(R.REPEATS).includes(b.repeat) ? b.repeat : cur.repeat);
+  const category = cleanCategory(b.category, cur.category);
+  const duration = cleanDuration(b.duration, cur.duration);
   const priority = [0, 1, 2].includes(Number(b.priority)) ? Number(b.priority) : cur.priority;
   const nag = b.nag === undefined ? cur.nag : (b.nag === 'true' || b.nag === true || b.nag === '1' ? 1 : 0);
 
   db.prepare(`
     UPDATE items SET kind=?, title=?, description=?, content=?, start_date=?, end_date=?, time=?, end_time=?,
-      repeat=?, priority=?, nag=?, notified=0, last_notified=NULL
+      repeat=?, priority=?, nag=?, category=?, duration=?, notified=0, last_notified=NULL
     WHERE id=? AND user_id=?
   `).run(
-    b.kind === 'task' || b.kind === 'event' ? b.kind : cur.kind,
+    !start ? 'task' : (b.kind === 'task' || b.kind === 'event' ? b.kind : cur.kind),
     (b.title || cur.title).trim(),
     plainText(blocks), JSON.stringify(blocks),
-    start, end, time, endTime, repeat, priority, nag,
+    start, end, start ? time : null, start ? endTime : null, repeat, priority, nag, category, duration,
     req.params.id, req.userId
   );
 
@@ -198,13 +217,48 @@ router.put('/:id', upload.array('photos', 6), (req, res) => {
   res.json({ item: attachFiles([item], req.userId)[0] });
 });
 
+/* Alteração parcial sem mexer no conteúdo: mudar o dia, mandar para "Sem data",
+   trocar categoria, duração, horário. Usado pelas ações rápidas. */
+router.patch('/:id', (req, res) => {
+  const cur = db.prepare('SELECT * FROM items WHERE id = ? AND user_id = ?').get(req.params.id, req.userId);
+  if (!cur) return res.status(404).json({ error: 'Item não encontrado' });
+  const b = req.body || {};
+  const start = b.start_date === undefined ? cur.start_date : (DATE_RE.test(b.start_date || '') ? b.start_date : '');
+  let end;
+  if (!start) end = '';
+  else if (b.end_date !== undefined && DATE_RE.test(b.end_date)) end = b.end_date;
+  else if (b.start_date !== undefined && cur.start_date && cur.end_date) {
+    // mover o dia preserva a duração do intervalo
+    const span = (new Date(cur.end_date) - new Date(cur.start_date)) / 864e5;
+    const d = new Date(start + 'T00:00:00'); d.setDate(d.getDate() + span);
+    end = R.ymd(d);
+  } else end = start;
+  if (end < start) end = start;
+  const time = !start ? null : (b.time === undefined ? cur.time : (TIME_RE.test(b.time || '') ? b.time : null));
+  const rawEnd = b.end_time === undefined ? cur.end_time : (TIME_RE.test(b.end_time || '') ? b.end_time : null);
+  const endTime = time && rawEnd && rawEnd > time ? rawEnd : null;
+  const title = typeof b.title === 'string' && b.title.trim() ? b.title.trim().slice(0, 200) : cur.title;
+  const priority = [0, 1, 2].includes(Number(b.priority)) ? Number(b.priority) : cur.priority;
+  const repeat = !start ? 'none' : (Object.keys(R.REPEATS).includes(b.repeat) ? b.repeat : cur.repeat);
+  const kind = !start ? 'task' : cur.kind;
+  const nag = b.nag === undefined ? cur.nag : (b.nag === true || b.nag === 'true' || b.nag === 1 ? 1 : 0);
+  db.prepare(`
+    UPDATE items SET kind=?, title=?, start_date=?, end_date=?, time=?, end_time=?, repeat=?, priority=?, nag=?,
+      category=?, duration=?, notified=0, last_notified=NULL
+    WHERE id=? AND user_id=?
+  `).run(kind, title, start, end, time, endTime, repeat, priority, nag,
+    cleanCategory(b.category, cur.category), cleanDuration(b.duration, cur.duration), cur.id, req.userId);
+  const item = db.prepare('SELECT * FROM items WHERE id = ?').get(cur.id);
+  res.json({ item: attachFiles([item], req.userId)[0] });
+});
+
 /* Conclusão é sempre por data: um lembrete que se repete é concluído
    em cada ocorrência, não de uma vez para sempre. */
 router.put('/:id/done', (req, res) => {
   const item = db.prepare('SELECT * FROM items WHERE id = ? AND user_id = ?').get(req.params.id, req.userId);
   if (!item) return res.status(404).json({ error: 'Item não encontrado' });
 
-  const date = /^\d{4}-\d{2}-\d{2}$/.test(req.body.date || '') ? req.body.date : item.start_date;
+  const date = DATE_RE.test(req.body.date || '') ? req.body.date : (item.start_date || R.ymd(new Date()));
   const done = !!req.body.done;
 
   if (done) {

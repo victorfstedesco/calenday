@@ -5,20 +5,20 @@
    Digitar NUNCA recria o DOM, então o cursor nunca pula. O DOM só é
    reconciliado quando a estrutura muda (criar, remover, reordenar).
    ========================================================== */
-const Editor = (() => {
+function createEditor() {
   let blocks = [];        // [{id, type, text, done, src, file, el, textEl, markerEl}]
   let root = null, fileInput = null, onChange = () => {};
 
   const uid = () => 'b' + Math.random().toString(36).slice(2, 9);
 
   const TYPES = {
-    p:      { label:'Texto',                hint:'parágrafo simples',   kw:'texto paragrafo' },
-    todo:   { label:'Lista de tarefas',     hint:'caixa de seleção',    kw:'tarefa todo multitask checkbox caixa' },
-    num:    { label:'Lista numerada',       hint:'1. 2. 3.',            kw:'numerada numero lista ordenada' },
-    bullet: { label:'Lista com marcadores', hint:'tópicos',             kw:'topico marcador bullet lista' },
-    img:    { label:'Imagem',               hint:'câmera ou galeria',   kw:'imagem foto anexo galeria camera' },
+    p:      { label:'Texto',          hint:'/texto',     kw:'texto paragrafo' },
+    todo:   { label:'Checklist',      hint:'/checklist', kw:'checklist tarefa todo checkbox caixa' },
+    num:    { label:'Lista numerada', hint:'/numerada',  kw:'numerada numero lista ordenada' },
+    bullet: { label:'Tópicos',        hint:'/topicos',   kw:'topicos topico marcador bullet lista' },
+    img:    { label:'Imagem',         hint:'/imagem',    kw:'imagem foto anexo galeria camera' },
   };
-  const MENU_ORDER = ['p','todo','num','bullet','img'];
+  const MENU_ORDER = ['todo','bullet','num','p','img'];
 
   /* ---------- cursor ---------- */
   function caretOffset(el){
@@ -211,11 +211,11 @@ const Editor = (() => {
       if(!b.textEl) continue;
       const focused = document.activeElement === b.textEl;
       let ph = '';
-      if(only) ph = 'Escreva algo, ou digite / para comandos';
+      if(only) ph = 'Escreva uma nota';
       else if(focused && !b.text){
         ph = b.type === 'todo' ? 'A fazer' :
              b.type === 'num' ? 'Item da lista' :
-             b.type === 'bullet' ? 'Item' : 'Digite / para comandos';
+             b.type === 'bullet' ? 'Item' : '';
       }
       b.textEl.dataset.ph = ph;
     }
@@ -426,7 +426,7 @@ const Editor = (() => {
 
   function paintMenu(){
     if(!menu.el) return;
-    menu.el.innerHTML = `<div class="ed-menu-head">BLOCOS</div>` + menu.items.map((t,i)=>{
+    menu.el.innerHTML = `<div class="ed-menu-head">Virar</div>` + menu.items.map((t,i)=>{
       const d = TYPES[t];
       return `<button class="ed-menu-item ${i===menu.sel?'sel':''}" data-type="${t}">
         <span class="l">${d.label}</span><span class="h">${d.hint}</span></button>`;
@@ -554,7 +554,7 @@ const Editor = (() => {
 
   function getBlocks(){ return blocks.map(b => ({ id:b.id, type:b.type, text:b.text, done:b.done, src:b.src })); }
 
-  return { init, load, serialize, addImage, getBlocks };
-})();
+  return { init, load, serialize, addImage, getBlocks, isEmpty: () => !serialize().blocks.length };
+}
 
-window.Editor = Editor;
+window.createEditor = createEditor;

@@ -81,6 +81,9 @@ for (const [col, ddl] of [
   ['nag',           "ALTER TABLE items ADD COLUMN nag INTEGER DEFAULT 0"],
   ['last_notified', "ALTER TABLE items ADD COLUMN last_notified TEXT"],
   ['end_time',      "ALTER TABLE items ADD COLUMN end_time TEXT"],
+  // redesign: categoria (trabalho, casa, saude, estudos, eventos) e duração estimada em minutos
+  ['category',      "ALTER TABLE items ADD COLUMN category TEXT"],
+  ['duration',      "ALTER TABLE items ADD COLUMN duration INTEGER"],
 ]) {
   if (!db.prepare("PRAGMA table_info(items)").all().map(c => c.name).includes(col)) db.exec(ddl);
 }

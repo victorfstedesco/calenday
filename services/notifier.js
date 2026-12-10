@@ -125,7 +125,7 @@ async function sendUserDigest(user, period, date, splitTime) {
     db.prepare('SELECT item_id FROM completions WHERE date = ?').all(date).map(r => r.item_id)
   );
   const candidates = db.prepare(
-    'SELECT * FROM items WHERE user_id = ? AND start_date <= ? ORDER BY priority DESC, (time IS NULL) DESC, time'
+    "SELECT * FROM items WHERE user_id = ? AND start_date != '' AND start_date <= ? ORDER BY priority DESC, (time IS NULL) DESC, time"
   ).all(user.id, date);
 
   const today = candidates.filter(it => R.occursOn(it, date));
@@ -201,7 +201,7 @@ async function tick() {
 
   // candidatos: tudo que já começou. A recorrência decide se cai hoje.
   const candidates = db.prepare(`
-    SELECT * FROM items WHERE start_date <= ? ORDER BY priority DESC, time
+    SELECT * FROM items WHERE start_date != '' AND start_date <= ? ORDER BY priority DESC, time
   `).all(date);
 
   const doneToday = new Set(

@@ -18,7 +18,8 @@ function createEditor() {
     bullet: { label:'Tópicos',        hint:'/topicos',   kw:'topicos topico marcador bullet lista' },
     img:    { label:'Imagem',         hint:'/imagem',    kw:'imagem foto anexo galeria camera' },
   };
-  const MENU_ORDER = ['todo','bullet','num','p','img'];
+  /* checklist tem campo próprio no painel da tarefa: não entra pela nota */
+  const MENU_ORDER = ['bullet','num','p','img'];
 
   /* ---------- cursor ---------- */
   function caretOffset(el){
@@ -260,11 +261,8 @@ function createEditor() {
 
     // atalhos no começo da linha
     const rules = [
-      [/^\[\]\s$/,   'todo', false],
-      [/^\[x\]\s$/i, 'todo', true],
       [/^1\.\s$/,    'num',  false],
       [/^[-*]\s$/,   'bullet', false],
-      [/^\[\s?\]\s$/,'todo', false],
     ];
     for(const [re, type, done] of rules){
       if(re.test(b.text)){
@@ -364,7 +362,7 @@ function createEditor() {
     // várias linhas viram vários blocos, detectando o tipo de lista em cada uma
     const detect = (raw, fallback) => {
       let m;
-      if((m = raw.match(/^\s*\[( |x)\]\s+(.*)$/i))) return { type:'todo', text:m[2], done:/x/i.test(m[1]) };
+      if((m = raw.match(/^\s*\[( |x)\]\s+(.*)$/i))) return { type:'bullet', text:m[2], done:false };
       if((m = raw.match(/^\s*\d+[.)]\s+(.*)$/)))     return { type:'num',  text:m[1], done:false };
       if((m = raw.match(/^\s*[-*•]\s+(.*)$/)))        return { type:'bullet', text:m[1], done:false };
       return { type: fallback, text: raw, done:false };

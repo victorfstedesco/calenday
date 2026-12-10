@@ -548,7 +548,19 @@ async function saveNotes() {
 }
 async function saveTodos(it, todos) {
   const notes = (it.content || []).filter(b => b.type !== 'todo');
-  try { await putContent(it.id, [...notes, ...todos]); render(); } catch (e) { fail(e); }
+  try {
+    await putContent(it.id, [...notes, ...todos]);
+    render();
+    /* o painel não redesenha a checklist com o foco dentro dela (para não
+       atrapalhar a digitação); aqui a mudança é nossa, então redesenha */
+    const box = $('dt-cl'), cur = byId(it.id);
+    const editing = document.activeElement && document.activeElement.matches && document.activeElement.matches('#dt-cl .ci .x');
+    if (box && cur && S.openItem && S.openItem.id === it.id && !editing) {
+      const wasNew = document.activeElement && document.activeElement.id === 'todo-new';
+      box.innerHTML = checklistHtml(cur);
+      if (wasNew) $('todo-new').focus();
+    }
+  } catch (e) { fail(e); }
 }
 function visibleIds() {
   const ids = [];

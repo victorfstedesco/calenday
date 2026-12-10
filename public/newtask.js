@@ -197,27 +197,32 @@ function pickSlot(k) {
 /* prazo relativo ao Dia: cada clique soma o valor da fatia; Mesmo dia zera */
 const DUE_STEP = { 9: { t: '+1 dia', d: 1 }, 6: { t: '+2 dias', d: 2 }, 3: { t: '+1 semana', d: 7 }, 2: { t: '+2 semanas', d: 14 }, 1: { t: '+1 mês', m: 1 } };
 const hasNtDue = () => !!NT.dueSteps || !!NT.due;
-function dueSum() {
+/* compartilhado com a edição (painel de detalhe) */
+function stepsSum(steps) {
   let d = 0, m = 0;
-  for (const k of NT.dueSteps || []) { d += DUE_STEP[k].d || 0; m += DUE_STEP[k].m || 0; }
+  for (const k of steps || []) { d += DUE_STEP[k].d || 0; m += DUE_STEP[k].m || 0; }
   return { d, m };
 }
-function dueDate() {
-  if (!NT.dueSteps) return NT.due;
-  const base = parse(NT.day || todayStr());
-  const { d, m } = dueSum();
-  const x = new Date(base.getFullYear(), base.getMonth() + m, 1);
-  x.setDate(Math.min(base.getDate(), new Date(x.getFullYear(), x.getMonth() + 1, 0).getDate()));
+function stepsDate(base, steps) {
+  const b = parse(base || todayStr());
+  const { d, m } = stepsSum(steps);
+  const x = new Date(b.getFullYear(), b.getMonth() + m, 1);
+  x.setDate(Math.min(b.getDate(), new Date(x.getFullYear(), x.getMonth() + 1, 0).getDate()));
   return ymd(addDays(x, d));
 }
-function dueLabel() {
-  if (!NT.dueSteps) return NT.due ? ntDayLabel(NT.due) : '';
-  const { d, m } = dueSum();
+function stepsLabel(steps) {
+  const { d, m } = stepsSum(steps);
   if (!d && !m) return 'Mesmo dia';
   const parts = [];
   if (m) parts.push(`${m} ${m === 1 ? 'mês' : 'meses'}`);
   if (d) parts.push(d % 7 === 0 ? `${d / 7} semana${d === 7 ? '' : 's'}` : `${d} dia${d === 1 ? '' : 's'}`);
   return '+' + parts.join(' e ');
+}
+const dueSum = () => stepsSum(NT.dueSteps);
+function dueDate() { return NT.dueSteps ? stepsDate(NT.day, NT.dueSteps) : NT.due; }
+function dueLabel() {
+  if (!NT.dueSteps) return NT.due ? ntDayLabel(NT.due) : '';
+  return stepsLabel(NT.dueSteps);
 }
 function ensureDay() { if (!NT.day) NT.day = todayStr(); NT.repeat = 'none'; NT.target = null; }
 function addDueStep(k) { NT.dueSteps = [...(NT.dueSteps || []), k]; NT.due = null; ensureDay(); paintRing(); }
@@ -319,7 +324,7 @@ function paintNT() {
   $('nt-sec-note').classList.toggle('open', NT.sec === 'note');
   $('nt-sec-time').classList.toggle('open', NT.sec === 'time');
   const s = normTime($('nt-start').value), e = normTime($('nt-end').value);
-  $('nt-time-v').textContent = s ? (e ? `${s} – ${e}` : `até ${s}`) : 'sem';
+  $('nt-time-v').textContent = s ? `${s} – ${e && e > s ? e : blockEnd(s)}` : 'sem';
   const nb = ntEditor.serialize().blocks;
   const todos = nb.filter(b => b.type === 'todo').length;
   const first = (nb.find(b => b.type !== 'img' && b.text) || {}).text || '';
@@ -355,7 +360,7 @@ async function createNew() {
   fd.append('start_date', day || '');
   const due = day && hasNtDue() ? (NT.dueSteps ? (NT.day = day, dueDate()) : NT.due) : null;
   fd.append('end_date', due && due > day ? due : (day || ''));
-  fd.append('time', day ? s : ''); fd.append('end_time', day && e && e > s ? e : '');
+  fd.append('time', day ? s : ''); fd.append('end_time', day && s ? (e && e > s ? e : blockEnd(s)) : '');
   fd.append('repeat', day ? NT.repeat : 'none');
   if (NT.target) fd.append('target', NT.target);
   fd.append('priority', q.prio ? 2 : 1);

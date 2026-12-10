@@ -53,6 +53,8 @@ const relDay = ds => {
 };
 const toMin = hhmm => { const [h, m] = hhmm.split(':').map(Number); return h * 60 + m; };
 const fromMin = m => `${pad(Math.floor(m / 60) % 24)}:${pad(m % 60)}`;
+/* Horário é sempre começo e fim; sem fim, vira um bloco da duração (ou 30 min) */
+const blockEnd = (s, dur) => fromMin(Math.min(toMin(s) + (dur || 30), 23 * 60 + 59));
 const nowMin = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); };
 function fmtDur(min) {
   if (!min) return '';

@@ -81,7 +81,6 @@ function rowRight(it, ds) {
   }
   const d = durationOf(it);
   if (d) return `<div class="right soft">~${fmtDur(d)}</div>`;
-  if (hasTimeDue(it)) return `<div class="right soft">${it.time}</div>`;
   return `<div class="right soft"></div>`;
 }
 function rowHtml(it, ds, opts = {}) {
@@ -123,7 +122,6 @@ function galhoHtml(done, total) {
     <svg class="br" viewBox="0 -14 236 44"><path d="M4 9 C 60 13, 150 13, 232 7" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round"/><path d="M170 11 c 6 -6 12 -8 18 -8" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>${leaves}</svg>
     <img class="sl" id="sloth" src="${SLOTH}" alt="" style="left:${(hand - 36.2).toFixed(1)}px">
     <span class="zz"><i>z</i><i>z</i></span>
-    <div class="cap">${total ? `<span><b>${done}</b> de ${plural(total, 'folha', 'folhas')}</span><span>${all ? 'dia fechado' : 'sem pressa'}</span>` : '<span>Nenhuma folha hoje</span><span>dia livre</span>'}</div>
   </div>`;
 }
 function nextTimed(list, ds) {
@@ -204,7 +202,7 @@ function renderSidebar() {
       ${next ? `<div class="nx"><span class="pulse" style="background:${cc(next)};box-shadow:0 0 0 3px ${tint(cc(next), .25)}"></span><span>${esc(next.title)}</span><em style="color:${cc(next)}">${hasTimeDue(next) ? `até ${next.time}` : nextIn}</em></div>`
         : `<div class="nx idle"><span class="pulse idle"></span><span>Nada marcado pela frente</span></div>`}
       <div class="segs" title="Tarefas de hoje">${segs}</div>
-      <div class="t3"><span>${st.total ? `${st.done} de ${st.total}` : 'Dia livre'}</span><span>${ahead ? `~${fmtDur(ahead)} pela frente` : st.total && st.done === st.total ? 'tudo feito' : ''}</span></div>
+      <div class="t3"><span>${st.total ? '' : 'Dia livre'}</span><span>${ahead ? `~${fmtDur(ahead)} pela frente` : st.total && st.done === st.total ? 'tudo feito' : ''}</span></div>
     </button>
     ${nav('list', 'list', 'Lista', `<span class="c">${pending || ''}</span>`)}
     ${nav('day', 'day', 'Dia', `<span class="tline">${tline}</span>`)}
@@ -989,32 +987,30 @@ function detailProps(it, ds) {
   if (isUndated(it)) dia = { html: `Sem data <small>· ${HORIZON[horizonOf(it)].toLowerCase()}</small>` };
   else {
     const base = r ? t : (ds && occursOn(it, ds) ? ds : it.start_date);
-    const timed = it.time && (it.kind === 'event' || it.end_time);
-    dia = { html: `${dayName(base)} <small>${dayShort(base)}${isMulti(it) && it.kind === 'event' ? ` – ${dayShort(it.end_date)}` : ''} · ${timed ? `${it.time}${it.end_time ? ` – ${it.end_time}` : ''}` : 'sem hora marcada'}</small>${r ? ` <span class="pill${r.deadline ? ' r' : ''}">${r.deadline ? 'venceu' : 'veio de'} ${relDay(r.from)}</span>` : ''}` };
+    dia = { html: `${dayName(base)} <small>${dayShort(base)}${isMulti(it) && it.kind === 'event' ? ` – ${dayShort(it.end_date)}` : ''}</small>${r ? ` <span class="pill${r.deadline ? ' r' : ''}">${r.deadline ? 'venceu' : 'veio de'} ${relDay(r.from)}</span>` : ''}` };
   }
-  let second;
-  if (it.kind === 'event' || (it.time && it.end_time)) {
-    second = P('clock', 'Horário', it.time ? { html: `${it.time}${it.end_time ? ` – ${it.end_time}` : ''} <small>${it.end_time ? fmtDur(toMin(it.end_time) - toMin(it.time)) : ''}</small>` } : { html: 'Sem horário', empty: true }, 'time');
-  } else if (hasTimeDue(it)) {
+  const timed = it.time && (it.kind === 'event' || it.end_time);
+  const hor = P('clock', 'Horário', timed ? { html: `${it.time}${it.end_time ? ` – ${it.end_time}` : ''} <small>${it.end_time ? fmtDur(toMin(it.end_time) - toMin(it.time)) : ''}</small>` } : { html: 'Sem horário', empty: true }, 'time');
+  let due = '';
+  if (it.kind === 'event') due = '';
+  else if (hasTimeDue(it)) {
     const left = ds === t ? toMin(it.time) - nowMin() : null;
-    second = P('flag', 'Prazo', { html: `<span class="tag" style="background:${c.t};color:${c.c}">até ${it.time}</span>${left != null && !isDone(it, ds) ? ` <small>${left > 0 ? `faltam ${fmtDur(left)}` : 'venceu'}</small>` : ''}` }, 'due');
+    due = P('flag', 'Prazo', { html: `<span class="tag" style="background:${c.t};color:${c.c}">até ${it.time}</span>${left != null && !isDone(it, ds) ? ` <small>${left > 0 ? `faltam ${fmtDur(left)}` : 'venceu'}</small>` : ''}` }, 'due');
   } else if (hasDateDue(it)) {
     const left = diffDays(t, it.end_date);
-    second = P('flag', 'Prazo', { html: `<span class="tag" style="background:var(--red-t);color:var(--red)">${left === 0 ? 'hoje' : left === 1 ? 'amanhã' : left > 1 && left < 7 ? DOW_LONG[parse(it.end_date).getDay()] : dayShort(it.end_date)}</span> <small>${left > 1 ? `faltam ${plural(left, 'dia', 'dias')}` : left === 1 ? 'falta 1 dia' : left === 0 ? 'vence hoje' : 'venceu'}</small>` }, 'due');
-  } else {
-    second = P('flag', 'Prazo', { html: 'Sem prazo', empty: true }, 'due');
-  }
+    due = P('flag', 'Prazo', { html: `<span class="tag" style="background:var(--red-t);color:var(--red)">${relDueLabel(it.start_date, it.end_date)}</span> <small>${dayShort(it.end_date)} · ${left > 1 ? `faltam ${plural(left, 'dia', 'dias')}` : left === 1 ? 'falta 1 dia' : left === 0 ? 'vence hoje' : 'venceu'}</small>` }, 'due');
+  } else due = P('flag', 'Prazo', { html: 'Sem prazo', empty: true }, 'due');
+  const second = hor + due;
   const d = durationOf(it);
   const dur = d ? { html: `~${fmtDur(d)} <small>estimativa, pode esticar</small>` } : { html: 'Sem tempo', empty: true };
   const rep = isRepeating(it) ? { html: `${repeatLabel(it)} <small>${repeatKind(it)}</small>` } : { html: 'Não repete', empty: true };
   const cat = catKey(it) ? { html: `<span class="tag" style="background:var(--side)"><i style="background:${c.c}"></i>${esc(c.n)}</span>` } : { html: 'Nenhuma', empty: true };
   const fail = it.nag ? { html: 'Insiste a cada 30 min <small>· até concluir</small>' }
-    : hasDue(it) ? { html: 'Fica e avisa <small>· tem prazo real</small>' }
     : isRepeating(it) ? { html: 'Volta na próxima vez <small>· sem cobrança</small>' }
     : isUndated(it) ? { html: 'Fica em Sem data <small>· nada atrasa aqui</small>' }
     : it.kind === 'event' ? { html: 'Fica no dia <small>· compromisso com hora</small>' }
     : S.prefs.rollover === 'undated' ? { html: 'Vai para Sem data <small>· sem aviso de atraso</small>' } : { html: 'Passa para amanhã <small>· sem aviso de atraso</small>' };
-  return `<div class="props">${P('cal', 'Dia', dia, 'day')}${second}${P('hourglass', 'Duração', dur, 'dur')}${P('repeat', 'Repete', rep, 'repeat')}${P('tag', 'Categoria', cat, 'cat')}${P('bell', 'Se não der', fail, 'nag')}</div>`;
+  return `<div class="props">${P('cal', 'Dia', dia, 'day')}${second}${P('hourglass', 'Duração', dur, 'dur')}${P('repeat', 'Repete', rep, 'repeat')}${P('tag', 'Categoria', cat, 'cat')}${hasDue(it) ? '' : P('bell', 'Se não der', fail, 'nag')}</div>`;
 }
 function checklistHtml(it) {
   const todos = todosOf(it);

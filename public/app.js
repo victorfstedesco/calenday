@@ -203,6 +203,7 @@ async function toggleCheck(btn) {
   const it = byId(Number(row.dataset.id));
   if (!it) return;
   const ds = row.dataset.ds || todayStr();
+  if (isRepeating(it) && ds > todayStr() && !isDone(it, ds)) return toast(`É para ${dayWord(ds)}`);
   if (perDay(it) && !isDone(it, ds)) return incOnce(it, ds, btn);
   if (isDone(it, ds)) {
     try { await setDone(it, ds, false); } catch (e) { return fail(e); }
@@ -360,13 +361,12 @@ function openCatFilter(anchor) {
 function openTimePop(anchor, it, dueOnly) {
   const isTask = it.kind !== 'event';
   const pop = openPop(anchor, `<div class="h"><span>${dueOnly ? 'Prazo com hora' : 'Horário'}</span></div>
-    <div class="tpair"><label>${dueOnly ? 'Até' : 'Começa'}<input type="time" id="tp-s" value="${it.time || ''}"></label>${dueOnly ? '' : `<label>Termina<input type="time" id="tp-e" value="${it.end_time || ''}"></label>`}</div>
-    ${isTask && !dueOnly ? '<div style="padding:0 10px 4px;font-size:12px;color:var(--ink-3)">Só o começo vira prazo ("até").</div>' : ''}
+    <div class="tpair"><label>${dueOnly ? 'Até' : 'Começa'}<input type="time" id="tp-s" value="${(dueOnly ? hasTimeDue(it) : it.time && (!isTask || it.end_time)) ? it.time : ''}"></label>${dueOnly ? '' : `<label>Termina<input type="time" id="tp-e" value="${it.end_time || ''}"></label>`}</div>
     <div class="pfoot"><button class="ghost" data-pick="clear">Sem horário</button><button class="btn dark" data-pick="ok">Salvar</button></div>`, v => {
     const s = $('tp-s').value, e = $('tp-e') ? $('tp-e').value : '';
     closePop();
     if (v === 'clear') return patchItem(it.id, { time: '', end_time: '' });
-    const body = { time: s, end_time: dueOnly ? '' : e };
+    const body = { time: s, end_time: dueOnly ? '' : s && isTask ? (e && e > s ? e : blockEnd(s, it.duration)) : e };
     if (isUndated(it) && s) { body.start_date = todayStr(); body.end_date = todayStr(); }
     patchItem(it.id, body);
   }, { focus: false });
@@ -378,27 +378,55 @@ function openDurPop(anchor, cur, onPick) {
   openPop(anchor, `<div class="h"><span>Duração</span><span>estimativa</span></div><div class="gridp">${DUR_OPTS.map(([v, l]) => `<button class="${cur === v ? 'on' : ''}" data-pick="${v}">${l}</button>`).join('')}</div><hr>${optRow('0', 'Sem tempo', 'estica no que sobrar do dia', '0', '', !cur)}`,
     v => { closePop(); onPick(Number(v)); });
 }
+/* prazo relativo ao Dia da tarefa, igual à criação: cada clique soma, Mesmo dia zera */
+const DUE_KEYS = [[null, 'Mesmo dia', '0'], [9, '+1 dia', '1'], [6, '+2 dias', '2'], [3, '+1 semana', '3'], [2, '+2 semanas', '4'], [1, '+1 mês', '5']];
+const relDueLabel = (base, end) => { const n = diffDays(base, end); return n === 0 ? 'Mesmo dia' : n % 7 === 0 && n <= 28 ? `+${n / 7} semana${n === 7 ? '' : 's'}` : `+${n} dia${n === 1 ? '' : 's'}`; };
 function openDuePop(anchor, it) {
   const t = todayStr();
-  const fri = nextDow(5), we = nextDow(0, nextWeekend());
+  const base = it.start_date || t;
   const cur = hasDateDue(it) ? it.end_date : null;
-  openPop(anchor, `<div class="h"><span>Prazo</span><span>fica e avisa</span></div>
-    ${optRow(t, 'Hoje', dayShort(t), 'H', '', cur === t)}${optRow(shift(t, 1), 'Amanhã', dayShort(shift(t, 1)), 'T', '', cur === shift(t, 1))}
-    ${optRow(fri, 'Sexta', dayShort(fri), 'S', '', cur === fri)}${optRow(we, 'Fim de semana', dayShort(we), 'W', '', cur === we)}
-    ${optRow(monthEnd(), 'Fim do mês', dayShort(monthEnd()), 'M', '', cur === monthEnd())}
-    ${it.kind !== 'event' ? optRow('hour', 'Até um horário…', it.time && !it.end_time ? `até ${it.time}` : 'no dia da tarefa', 'R') : ''}
-    <hr><label class="opt"><span class="w"><span>Escolher dia…</span></span><input type="date"></label>
-    ${optRow('none', 'Sem prazo', 'passa adiante sem cobrança', '0', '', !hasDue(it))}`, v => {
+  let steps = null;
+  const val = () => steps ? `${stepsLabel(steps)} · ${dayShort(stepsDate(base, steps))}` : cur ? `${relDueLabel(base, cur)} · ${dayShort(cur)}` : hasTimeDue(it) ? `até ${it.time}` : 'Sem prazo';
+  const grid = () => DUE_KEYS.map(([k, l, key]) => {
+    const n = k == null ? 0 : (steps || []).filter(x => x === k).length;
+    const on = k == null ? !!steps && !steps.length : n > 0;
+    return `<button class="${on ? 'on' : ''}" data-pick="${k == null ? 'same' : 'step:' + k}" data-key="${key}">${l}${n > 1 ? `<b class="x">×${n}</b>` : ''}</button>`;
+  }).join('');
+  const save = d => {
     closePop();
-    if (v === 'hour') return openTimePop(anchor, it, true);
-    if (v === 'none') return patchItem(it.id, { end_date: it.start_date || '', time: hasTimeDue(it) ? '' : it.time || '' });
-    const d = pickDay(v);
     let start = it.start_date || t;
     if (start > d) start = d < t ? d : t;
     const body = { start_date: start, end_date: d, kind: 'task' };
     if (isRepeating(it)) body.repeat = 'none';
-    patchItem(it.id, body, `Prazo: ${dayWord(d)}`);
+    patchItem(it.id, body, `Prazo: ${dayWord(d)}${isRepeating(it) ? ' · não repete mais' : ''}`);
+  };
+  const pop = openPop(anchor, `<div class="h"><span>Prazo</span><span class="dv">${val()}</span></div>
+    <div class="gridp due">${grid()}</div><hr>
+    ${it.kind !== 'event' ? optRow('hour', 'Até um horário…', it.time && !it.end_time ? `até ${it.time}` : 'no dia da tarefa', 'R') : ''}
+    <label class="opt"><span class="w"><span>Escolher dia…</span></span><input type="date" value="${cur || ''}"></label>
+    ${optRow('none', 'Sem prazo', 'passa adiante sem cobrança', 'S', '', !hasDue(it))}
+    ${hasDue(it) ? `<hr>${optRow('nag', it.nag ? 'Parar de insistir' : 'Insistir até concluir', 'aviso a cada 30 min', 'I', '', !!it.nag)}` : ''}
+    <div class="pfoot"><span></span><button class="btn dark" data-pick="ok" disabled>Salvar</button></div>`, v => {
+    if (v === 'same') { steps = []; return paint(); }
+    if (v.startsWith('step:')) { steps = [...(steps || []), Number(v.slice(5))]; return paint(); }
+    if (v === 'ok') return steps && save(stepsDate(base, steps));
+    closePop();
+    if (v === 'hour') return openTimePop(anchor, it, true);
+    if (v === 'nag') return patchItem(it.id, { nag: !it.nag }, it.nag ? 'Não vai mais insistir' : 'Vai insistir a cada 30 min');
+    if (v === 'none') return patchItem(it.id, { end_date: it.start_date || '', time: hasTimeDue(it) ? '' : it.time || '' });
+    save(pickDay(v));
   });
+  function paint() {
+    pop.querySelector('.dv').textContent = val();
+    pop.querySelector('.gridp.due').innerHTML = grid();
+    pop.querySelector('[data-pick="ok"]').disabled = !steps;
+  }
+  const keys = pop._keys;
+  pop._keys = e => {
+    if (e.key === 'Backspace' && steps) { e.preventDefault(); steps = steps.length ? steps.slice(0, -1) : null; paint(); return true; }
+    if (e.key === 'Enter' && steps) { e.preventDefault(); save(stepsDate(base, steps)); return true; }
+    return keys(e);
+  };
 }
 function repeatMenuHtml(cur, target, day) {
   const d = day ? parse(day) : new Date();
@@ -493,20 +521,6 @@ async function saveTodos(it, todos) {
   const notes = (it.content || []).filter(b => b.type !== 'todo');
   try { await putContent(it.id, [...notes, ...todos]); render(); } catch (e) { fail(e); }
 }
-function ledeOf(it, ds) {
-  const t = todayStr();
-  const r = ds === t ? rolled(it) : null;
-  if (r && r.deadline) return 'O prazo passou. Ela fica no dia e avisa até você resolver.';
-  if (r) return `Veio de ${relDay(r.from)}. Sem prazo, então não tem atraso.`;
-  if (perDay(it)) return `Meta de ${it.target} vezes por dia. Cada clique no círculo soma uma.`;
-  if (it.repeat === 'xweek') return `Meta de ${it.target || 1}× por semana, em qualquer dia.`;
-  if (isUndated(it)) return 'Sem data: espera aqui sem atrasar. Dê um dia quando souber.';
-  if (it.kind === 'event' && it.time) return `Compromisso às ${it.time}${it.end_time ? `, até ${it.end_time}` : ''}.`;
-  if (hasTimeDue(it)) return `Precisa estar feita até ${it.time}.`;
-  if (hasDateDue(it)) return `Tem prazo até ${dayShort(it.end_date)}. Dá para fazer em qualquer dia antes.`;
-  if (isRepeating(it)) return `${repeatLabel(it)}. Se não der, volta na próxima vez.`;
-  return 'Sem hora marcada. Estica no tempo que sobrar do dia.';
-}
 function visibleIds() {
   const ids = [];
   for (const el of $$('#main [data-id]')) { const id = Number(el.dataset.id); if (!ids.includes(id)) ids.push(id); }
@@ -521,7 +535,6 @@ function detailParts(it, ds) {
     head: `<div class="crumb"><button class="ib2 mob-only" data-dact="close" aria-label="Voltar" style="display:none">${ic('left', 's14')}</button><span>${VIEW_NAME[S.view] || 'Lista'}</span><i>›</i><span>${where}</span><i>›</i><b>${esc(it.title)}</b></div>
       <div class="dn"><button data-dact="prev" title="Anterior (↑)" aria-label="Anterior"${i <= 0 ? ' disabled' : ''}>${ic('up', 's14')}</button><button data-dact="next" title="Próxima (↓)" aria-label="Próxima"${i < 0 || i >= ids.length - 1 ? ' disabled' : ''}>${ic('down', 's14')}</button><button data-dact="more" title="Mais" aria-label="Mais">${ic('more', 's14')}</button><button data-dact="close" title="Fechar (Esc)" aria-label="Fechar">${ic('x', 's14')}</button></div>`,
     icon: catIcon(catKey(it), 48, { alert: isOverdue(it, ds) && !done }),
-    lede: esc(ledeOf(it, ds)),
     props: detailProps(it, ds),
     cl: checklistHtml(it),
     hist: isRepeating(it) ? historyHtml(it) : '',
@@ -538,7 +551,6 @@ function renderDetail() {
   if (box.dataset.id === String(it.id) && box.querySelector('.dt')) {
     $('dt-head').innerHTML = p.head;
     $('dt-icon').innerHTML = p.icon;
-    $('dt-lede').innerHTML = p.lede;
     $('dt-props').innerHTML = p.props;
     if (!$('dt-cl').contains(document.activeElement)) $('dt-cl').innerHTML = p.cl;
     $('dt-hist').innerHTML = p.hist;
@@ -554,7 +566,6 @@ function renderDetail() {
     <div class="dh" id="dt-head">${p.head}</div>
     <div class="db">
       <div class="dtitle"><span id="dt-icon">${p.icon}</span><textarea rows="1" maxlength="200" aria-label="Título">${esc(it.title)}</textarea></div>
-      <div class="lede" id="dt-lede">${p.lede}</div>
       <div id="dt-props">${p.props}</div>
       <div class="sec" id="dt-cl">${p.cl}</div>
       <div class="sec"><div class="sech"><span class="l">Nota</span><small>/ para listas · cole uma foto</small></div><div class="ed" id="dt-editor"></div><input type="file" id="dt-photo" accept="image/*" multiple class="hidden"></div>

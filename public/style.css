@@ -787,6 +787,10 @@ h1 em{font-style:normal;font-size:17px;color:var(--ink-3);font-weight:400;margin
 .pop .gridp{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:4px}
 .pop .gridp button{padding:8px;border-radius:8px;font-size:13.5px;font-weight:500;text-align:center;box-shadow:var(--ring)}
 .pop .gridp button.on{background:var(--saude-t);box-shadow:inset 0 0 0 1.5px var(--saude);color:#1D4D33}
+.pop .h .dv{text-transform:none;letter-spacing:0;color:var(--ink-2)}
+.pop .gridp.due button{position:relative}
+.pop .gridp .x{position:absolute;top:-6px;right:-4px;min-width:20px;height:18px;padding:0 5px;border-radius:9px;background:var(--saude);color:#fff;font-size:11px;font-weight:700;line-height:18px}
+.pop .pfoot .btn:disabled{opacity:.35;pointer-events:none}
 .pop .tpair{display:flex;gap:8px;align-items:flex-end;padding:8px 10px}
 .pop .tpair label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--ink-3);font-weight:600}
 .pop .tpair input{height:36px;border:0;border-radius:9px;box-shadow:inset 0 0 0 1px rgba(29,42,34,.14);padding:0 10px;font-size:15px;font-weight:600;width:110px;outline:0}

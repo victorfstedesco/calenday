@@ -5,7 +5,9 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Calenday</title>
 <link rel="manifest" href="/manifest.json">
-<link rel="apple-touch-icon" href="/icons/icon-192.png">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/icons/icon-192.png" type="image/png" sizes="192x192">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Calenday">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -43,7 +45,7 @@
 <!-- ===== LOGIN ===== -->
 <div id="auth" class="auth hidden">
   <div class="auth-box">
-    <div class="auth-logo"><svg><use href="#i-cal"/></svg></div>
+    <img class="auth-logo" src="/logo.svg" alt="" width="96" height="77">
     <h1>Calenday</h1>
     <p class="sub" id="auth-sub">Seus compromissos e demandas num lugar só</p>
     <div class="field"><input type="text" id="a-user" placeholder="Usuário" autocomplete="username"></div>
@@ -59,7 +61,7 @@
 <div id="app" class="app hidden">
 
   <aside class="sidebar">
-    <div class="brand"><div class="mark"><svg><use href="#i-cal"/></svg></div><div class="n">Calenday</div></div>
+    <div class="brand"><img class="mark" src="/logo.svg" alt="" width="36" height="29"><div class="n">Calenday</div></div>
     <div class="sec">VISUALIZAR</div>
     <button class="nav-item on" data-view="week"><svg><use href="#i-cal"/></svg>Calendário</button>
     <button class="nav-item" data-view="list"><svg><use href="#i-list"/></svg>Lista</button>

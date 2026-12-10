@@ -1,7 +1,7 @@
 const Database = require('better-sqlite3');
 const path = require('path');
 
-const db = new Database(path.join(__dirname, 'app.db'));
+const db = new Database(process.env.DB_PATH || path.join(__dirname, 'app.db'));
 db.pragma('journal_mode = WAL');
 
 db.exec(`
@@ -84,6 +84,11 @@ for (const [col, ddl] of [
   // redesign: categoria (trabalho, casa, saude, estudos, eventos) e duração estimada em minutos
   ['category',      "ALTER TABLE items ADD COLUMN category TEXT"],
   ['duration',      "ALTER TABLE items ADD COLUMN duration INTEGER"],
+  // quando dia/hora/prazo/repetição/insistir mudaram pela última vez (ISO).
+  // Aviso só sai para um momento que acontece DEPOIS disso: criar ou editar não avisa.
+  ['sched_at',      "ALTER TABLE items ADD COLUMN sched_at TEXT"],
+  // "insistir": quantos avisos já foram hoje ("AAAA-MM-DD:n"), para o email dizer "3º aviso"
+  ['nag_seq',       "ALTER TABLE items ADD COLUMN nag_seq TEXT"],
 ]) {
   if (!db.prepare("PRAGMA table_info(items)").all().map(c => c.name).includes(col)) db.exec(ddl);
 }
@@ -124,5 +129,34 @@ for (const [col, ddl] of [
 ]) {
   if (!db.prepare("PRAGMA table_info(users)").all().map(c => c.name).includes(col)) db.exec(ddl);
 }
+
+// redesign v2: horizonte de quem está sem data, meta de vezes (N× por dia/semana),
+// contagem de conclusões no mesmo dia e preferências do usuário (JSON)
+for (const [col, ddl] of [
+  ['horizon', "ALTER TABLE items ADD COLUMN horizon TEXT"],
+  ['target',  "ALTER TABLE items ADD COLUMN target INTEGER"],
+]) {
+  if (!db.prepare("PRAGMA table_info(items)").all().map(c => c.name).includes(col)) db.exec(ddl);
+}
+if (!db.prepare("PRAGMA table_info(completions)").all().map(c => c.name).includes('count')) {
+  db.exec("ALTER TABLE completions ADD COLUMN count INTEGER DEFAULT 1");
+}
+if (!db.prepare("PRAGMA table_info(users)").all().map(c => c.name).includes('prefs')) {
+  db.exec("ALTER TABLE users ADD COLUMN prefs TEXT");
+}
+
+/* Esqueci a senha: link de uso único que vale 30 minutos.
+   Guarda só o hash do token; o token em si vai apenas no email. */
+db.exec(`
+CREATE TABLE IF NOT EXISTS password_resets (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  token_hash TEXT NOT NULL UNIQUE,
+  expires_at INTEGER NOT NULL,
+  used_at INTEGER,
+  created_at INTEGER NOT NULL,
+  FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+`);
 
 module.exports = db;

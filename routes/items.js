@@ -69,17 +69,29 @@ function plainText(blocks) {
     .slice(0, 1000) || null;
 }
 
-const CATEGORIES = new Set(['trabalho', 'casa', 'saude', 'estudos', 'eventos']);
+/* categorias: as 5 de fábrica ou as criadas pelo usuário (chave curta) */
+const CAT_RE = /^[a-z0-9_]{1,24}$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 function cleanCategory(v, fallback) {
   if (v === undefined) return fallback;
-  return CATEGORIES.has(v) ? v : null;
+  return typeof v === 'string' && CAT_RE.test(v) ? v : null;
 }
 function cleanDuration(v, fallback) {
   if (v === undefined) return fallback;
   const n = Math.round(Number(v));
   return Number.isFinite(n) && n > 0 && n <= 24 * 60 ? n : null;
+}
+
+const HORIZONS = new Set(['week', 'month', 'someday']);
+function cleanHorizon(v, fallback) {
+  if (v === undefined) return fallback;
+  return HORIZONS.has(v) ? v : null;
+}
+function cleanTarget(v, fallback) {
+  if (v === undefined) return fallback;
+  const n = Math.round(Number(v));
+  return Number.isFinite(n) && n > 1 && n <= 24 ? n : null;
 }
 
 function attachFiles(items, userId) {
@@ -91,15 +103,19 @@ function attachFiles(items, userId) {
   const byItem = {};
   for (const r of rows) (byItem[r.item_id] ||= []).push({ id: r.id, path: r.path });
   const comps = db.prepare(
-    `SELECT item_id, date FROM completions WHERE user_id = ? AND item_id IN (${ids.map(() => '?').join(',')})`
+    `SELECT item_id, date, created_at, count FROM completions WHERE user_id = ? AND item_id IN (${ids.map(() => '?').join(',')})`
   ).all(userId, ...ids);
-  const doneBy = {};
-  for (const c of comps) (doneBy[c.item_id] ||= []).push(c.date);
+  const doneBy = {}, doneAt = {}, counts = {};
+  for (const c of comps) {
+    (doneBy[c.item_id] ||= []).push(c.date);
+    (doneAt[c.item_id] ||= {})[c.date] = c.created_at;
+    if ((c.count || 1) > 1) (counts[c.item_id] ||= {})[c.date] = c.count;
+  }
 
   return items.map(i => {
     let content = [];
     try { content = JSON.parse(i.content || '[]'); } catch {}
-    return { ...i, content, attachments: byItem[i.id] || [], completions: doneBy[i.id] || [] };
+    return { ...i, content, attachments: byItem[i.id] || [], completions: doneBy[i.id] || [], done_at: doneAt[i.id] || {}, counts: counts[i.id] || {} };
   });
 }
 
@@ -127,6 +143,14 @@ router.get('/', (req, res) => {
   res.json({ items: attachFiles(rows, req.userId) });
 });
 
+/* Mexeu em quando a tarefa acontece (dia, hora, prazo, repetição, insistir)?
+   Então o relógio dos avisos recomeça agora. Editar título ou notas não conta. */
+const SCHED_FIELDS = ['kind', 'start_date', 'end_date', 'time', 'end_time', 'repeat', 'nag'];
+function schedAt(cur, next) {
+  const changed = SCHED_FIELDS.some(k => String(cur[k] ?? '') !== String(next[k] ?? ''));
+  return changed ? new Date().toISOString() : cur.sched_at;
+}
+
 router.post('/', upload.array('photos', 6), (req, res) => {
   const b = req.body;
   const title = (b.title || '').trim();
@@ -141,16 +165,18 @@ router.post('/', upload.array('photos', 6), (req, res) => {
   let endTime = time && b.end_time && b.end_time > time ? b.end_time : null;
 
   const blocks = resolveBlocks(b.content, req.files || []);
-  const repeat = start && Object.keys(R.REPEATS).includes(b.repeat) ? b.repeat : 'none';
+  const repeat = start && R.isValid(b.repeat) ? b.repeat : 'none';
   const priority = [0, 1, 2].includes(Number(b.priority)) ? Number(b.priority) : 1;
   const nag = b.nag === 'true' || b.nag === true || b.nag === '1' ? 1 : 0;
   const category = cleanCategory(b.category, null);
   const duration = cleanDuration(b.duration, null);
+  const horizon = start ? null : cleanHorizon(b.horizon, null);
+  const target = cleanTarget(b.target, null);
 
   const info = db.prepare(`
-    INSERT INTO items (user_id, kind, title, description, content, start_date, end_date, time, end_time, repeat, priority, nag, category, duration)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(req.userId, kind, title, plainText(blocks), JSON.stringify(blocks), start, end, time, endTime, repeat, priority, nag, category, duration);
+    INSERT INTO items (user_id, kind, title, description, content, start_date, end_date, time, end_time, repeat, priority, nag, category, duration, horizon, target, sched_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(req.userId, kind, title, plainText(blocks), JSON.stringify(blocks), start, end, time, endTime, repeat, priority, nag, category, duration, horizon, target, new Date().toISOString());
 
   const itemId = info.lastInsertRowid;
   const ins = db.prepare('INSERT INTO attachments (item_id, user_id, path, original_name, block_id) VALUES (?, ?, ?, ?, ?)');
@@ -180,21 +206,24 @@ router.put('/:id', upload.array('photos', 6), (req, res) => {
     ? (() => { try { return JSON.parse(cur.content || '[]'); } catch { return []; } })()
     : resolveBlocks(b.content, req.files || []);
 
-  const repeat = !start ? 'none' : (Object.keys(R.REPEATS).includes(b.repeat) ? b.repeat : cur.repeat);
+  const repeat = !start ? 'none' : (R.isValid(b.repeat) ? b.repeat : cur.repeat);
   const category = cleanCategory(b.category, cur.category);
   const duration = cleanDuration(b.duration, cur.duration);
   const priority = [0, 1, 2].includes(Number(b.priority)) ? Number(b.priority) : cur.priority;
   const nag = b.nag === undefined ? cur.nag : (b.nag === 'true' || b.nag === true || b.nag === '1' ? 1 : 0);
+  const putKind = !start ? 'task' : (b.kind === 'task' || b.kind === 'event' ? b.kind : cur.kind);
 
   db.prepare(`
     UPDATE items SET kind=?, title=?, description=?, content=?, start_date=?, end_date=?, time=?, end_time=?,
-      repeat=?, priority=?, nag=?, category=?, duration=?, notified=0, last_notified=NULL
+      repeat=?, priority=?, nag=?, category=?, duration=?, horizon=?, target=?, sched_at=?
     WHERE id=? AND user_id=?
   `).run(
-    !start ? 'task' : (b.kind === 'task' || b.kind === 'event' ? b.kind : cur.kind),
+    putKind,
     (b.title || cur.title).trim(),
     plainText(blocks), JSON.stringify(blocks),
     start, end, start ? time : null, start ? endTime : null, repeat, priority, nag, category, duration,
+    start ? null : cleanHorizon(b.horizon, cur.horizon), cleanTarget(b.target, cur.target),
+    schedAt(cur, { kind: putKind, start_date: start, end_date: end, time: start ? time : null, end_time: start ? endTime : null, repeat, nag }),
     req.params.id, req.userId
   );
 
@@ -239,15 +268,17 @@ router.patch('/:id', (req, res) => {
   const endTime = time && rawEnd && rawEnd > time ? rawEnd : null;
   const title = typeof b.title === 'string' && b.title.trim() ? b.title.trim().slice(0, 200) : cur.title;
   const priority = [0, 1, 2].includes(Number(b.priority)) ? Number(b.priority) : cur.priority;
-  const repeat = !start ? 'none' : (Object.keys(R.REPEATS).includes(b.repeat) ? b.repeat : cur.repeat);
-  const kind = !start ? 'task' : cur.kind;
+  const repeat = !start ? 'none' : (R.isValid(b.repeat) ? b.repeat : cur.repeat);
+  const kind = !start ? 'task' : (b.kind === 'task' || b.kind === 'event' ? b.kind : cur.kind);
   const nag = b.nag === undefined ? cur.nag : (b.nag === true || b.nag === 'true' || b.nag === 1 ? 1 : 0);
   db.prepare(`
     UPDATE items SET kind=?, title=?, start_date=?, end_date=?, time=?, end_time=?, repeat=?, priority=?, nag=?,
-      category=?, duration=?, notified=0, last_notified=NULL
+      category=?, duration=?, horizon=?, target=?, sched_at=?
     WHERE id=? AND user_id=?
   `).run(kind, title, start, end, time, endTime, repeat, priority, nag,
-    cleanCategory(b.category, cur.category), cleanDuration(b.duration, cur.duration), cur.id, req.userId);
+    cleanCategory(b.category, cur.category), cleanDuration(b.duration, cur.duration),
+    start ? null : cleanHorizon(b.horizon, cur.horizon), cleanTarget(b.target, cur.target),
+    schedAt(cur, { kind, start_date: start, end_date: end, time, end_time: endTime, repeat, nag }), cur.id, req.userId);
   const item = db.prepare('SELECT * FROM items WHERE id = ?').get(cur.id);
   res.json({ item: attachFiles([item], req.userId)[0] });
 });
@@ -261,9 +292,16 @@ router.put('/:id/done', (req, res) => {
   const date = DATE_RE.test(req.body.date || '') ? req.body.date : (item.start_date || R.ymd(new Date()));
   const done = !!req.body.done;
 
-  if (done) {
+  let count = 0;
+  if (done && req.body.inc) {
+    // N× por dia: cada toque soma uma vez
+    db.prepare(`INSERT INTO completions (item_id, user_id, date, count) VALUES (?, ?, ?, 1)
+      ON CONFLICT(item_id, date) DO UPDATE SET count = count + 1, created_at = datetime('now')`).run(item.id, req.userId, date);
+    count = db.prepare('SELECT count FROM completions WHERE item_id = ? AND date = ?').get(item.id, date).count;
+  } else if (done) {
     db.prepare('INSERT OR IGNORE INTO completions (item_id, user_id, date) VALUES (?, ?, ?)')
       .run(item.id, req.userId, date);
+    count = 1;
   } else {
     db.prepare('DELETE FROM completions WHERE item_id = ? AND user_id = ? AND date = ?')
       .run(item.id, req.userId, date);
@@ -272,7 +310,8 @@ router.put('/:id/done', (req, res) => {
   if ((item.repeat || 'none') === 'none') {
     db.prepare('UPDATE items SET done = ? WHERE id = ?').run(done ? 1 : 0, item.id);
   }
-  res.json({ ok: true, done, date });
+  const row = db.prepare('SELECT created_at FROM completions WHERE item_id = ? AND date = ?').get(item.id, date);
+  res.json({ ok: true, done, date, count, done_at: row ? row.created_at : null });
 });
 
 router.delete('/:id', (req, res) => {

@@ -12,29 +12,43 @@ const parse = s => { const [y, m, d] = s.split('-').map(Number); return new Date
 const addDays = (d, n) => { const c = new Date(d); c.setDate(c.getDate() + n); return c; };
 const todayStr = () => ymd(new Date());
 const shift = (ds, n) => ymd(addDays(parse(ds), n));
-/* semana começa na segunda */
-const weekStart = d => addDays(d, -((d.getDay() + 6) % 7));
+const diffDays = (a, b) => Math.round((parse(b) - parse(a)) / 864e5);
+/* semana começa na segunda (ou no domingo, em Ajustes) */
+const weekStart = d => addDays(d, -((d.getDay() + 7 - (S.prefs.weekStart ?? 1)) % 7));
 
 const MONTHS = ['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
 const MON = ['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
 const DOW = ['dom','seg','ter','qua','qui','sex','sáb'];
 const DOW_LONG = ['domingo','segunda','terça','quarta','quinta','sexta','sábado'];
+const cap = s => s ? s[0].toUpperCase() + s.slice(1) : s;
 
 function dayName(ds) {
   const t = todayStr();
   if (ds === t) return 'Hoje';
   if (ds === shift(t, 1)) return 'Amanhã';
   if (ds === shift(t, -1)) return 'Ontem';
-  const d = parse(ds);
-  return DOW_LONG[d.getDay()][0].toUpperCase() + DOW_LONG[d.getDay()].slice(1);
+  return cap(DOW_LONG[parse(ds).getDay()]);
 }
+/* quarta, 9 dez */
+const dayMid = ds => { const d = parse(ds); return `${DOW_LONG[d.getDay()]}, ${d.getDate()} ${MON[d.getMonth()]}`; };
+/* quarta, 9 de dezembro */
 const dayLong = ds => { const d = parse(ds); return `${DOW_LONG[d.getDay()]}, ${d.getDate()} de ${MONTHS[d.getMonth()]}`; };
+/* qua, 9 dez */
 const dayShort = ds => { const d = parse(ds); return `${DOW[d.getDay()]}, ${d.getDate()} ${MON[d.getMonth()]}`; };
+/* sexta, 11 · hoje · amanhã — para toasts e etiquetas */
+const dayChip = ds => {
+  const t = todayStr();
+  if (ds === t) return 'hoje';
+  if (ds === shift(t, 1)) return 'amanhã';
+  const d = parse(ds);
+  return diffDays(t, ds) > 0 && diffDays(t, ds) < 7 ? `${DOW_LONG[d.getDay()]}, ${d.getDate()}` : `${d.getDate()} ${MON[d.getMonth()]}`;
+};
 const relDay = ds => {
   const t = todayStr();
+  if (ds === t) return 'hoje';
   if (ds === shift(t, -1)) return 'ontem';
-  const diff = Math.round((parse(t) - parse(ds)) / 864e5);
-  if (diff > 1 && diff < 7) return DOW_LONG[parse(ds).getDay()];
+  const diff = diffDays(ds, t);
+  if (diff > 1 && diff < 7) return DOW[parse(ds).getDay()];
   return `${parse(ds).getDate()} ${MON[parse(ds).getMonth()]}`;
 };
 const toMin = hhmm => { const [h, m] = hhmm.split(':').map(Number); return h * 60 + m; };
@@ -51,6 +65,13 @@ function fmtIn(min) {
   if (min < 60) return `em ${min} min`;
   return `em ${fmtDur(min)}`;
 }
+/* data/hora do servidor (UTC "YYYY-MM-DD HH:MM:SS") para Date local */
+const fromSql = s => s ? new Date(s.replace(' ', 'T') + 'Z') : null;
+const hhmm = d => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+
+/* feriados nacionais fixos, mostrados no Mês */
+const HOLIDAYS = { '01-01': 'Ano-novo', '04-21': 'Tiradentes', '05-01': 'Trabalho', '09-07': 'Independência', '10-12': 'N. Sra. Aparecida', '11-02': 'Finados', '11-15': 'República', '11-20': 'Consciência Negra', '12-25': 'Natal' };
+const holiday = ds => HOLIDAYS[ds.slice(5)] || '';
 
 const esc = s => { const d = document.createElement('div'); d.textContent = s == null ? '' : s; return d.innerHTML; };
 const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -64,37 +85,68 @@ function store(key, val) {
 }
 
 /* ---------- categorias ---------- */
-const CATS = {
-  trabalho: { n: 'Trabalho', c: '#3F6FD8', t: '#EAF0FB' },
-  casa:     { n: 'Casa',     c: '#E0773A', t: '#FCF0E8' },
-  saude:    { n: 'Saúde',    c: '#2F8A57', t: '#E7F2EB' },
-  estudos:  { n: 'Estudos',  c: '#B58B1E', t: '#F7F2E4' },
-  eventos:  { n: 'Eventos',  c: '#CF5A86', t: '#FAECF2' },
-};
-const NO_CAT = { n: 'Sem categoria', c: '#9AA49D', t: '#EEF0EC' };
+const DEFAULT_CATS = [
+  { key: 'trabalho', n: 'Trabalho', c: '#3F6FD8', icon: 'trabalho' },
+  { key: 'casa',     n: 'Casa',     c: '#E0773A', icon: 'casa' },
+  { key: 'saude',    n: 'Saúde',    c: '#2F8A57', icon: 'saude' },
+  { key: 'estudos',  n: 'Estudos',  c: '#B58B1E', icon: 'estudos' },
+  { key: 'eventos',  n: 'Eventos',  c: '#CF5A86', icon: 'eventos' },
+];
+const CAT_COLORS = ['#3F6FD8', '#E0773A', '#2F8A57', '#B58B1E', '#CF5A86', '#7A5CD6', '#1F9BA6', '#5E6A62'];
+const CAT_ICONS = ['trabalho', 'casa', 'saude', 'estudos', 'eventos', 'mercado', 'academia', 'viagem', 'financas', 'pet', 'comida'];
+/* fundo claro a partir da cor da categoria */
+function tint(hex, a = .11) {
+  const n = parseInt(hex.slice(1), 16);
+  const mix = c => Math.round(255 - (255 - c) * a);
+  return `rgb(${mix(n >> 16)},${mix((n >> 8) & 255)},${mix(n & 255)})`;
+}
+let CATS = {};
+function setCats(list) {
+  CATS = {};
+  for (const c of list || DEFAULT_CATS) CATS[c.key] = { n: c.n, c: c.c, t: tint(c.c), icon: c.icon || c.key };
+}
+setCats(DEFAULT_CATS);
+const catList = () => Object.keys(CATS);
+const NO_CAT = { n: 'Sem categoria', c: '#9AA49D', t: '#F3F5F2', icon: null };
+const ALERT = { c: '#D9453B', t: '#FBEAE8', icon: 'alerta' };
 /* itens antigos não têm categoria: compromisso vira "Eventos", tarefa fica neutra */
-const catKey = it => it.category || (it.kind === 'event' ? 'eventos' : null);
+const catKey = it => (it.category && CATS[it.category]) ? it.category : (!it.category && it.kind === 'event' && CATS.eventos ? 'eventos' : null);
 const catOf = it => CATS[catKey(it)] || NO_CAT;
-function catIcon(key, size = 32) {
-  const c = CATS[key] || NO_CAT;
-  const inner = CATS[key]
-    ? `<img src="/icons/categorias/${key}.png" alt="" width="${Math.round(size * .72)}" height="${Math.round(size * .72)}">`
-    : `<i style="width:${Math.round(size * .25)}px;height:${Math.round(size * .25)}px;border-radius:50%;background:${c.c};opacity:.55"></i>`;
-  return `<span class="cat-ic" style="width:${size}px;height:${size}px;background:${c.t}">${inner}</span>`;
+function catIcon(key, size = 36, opts = {}) {
+  const c = opts.alert ? ALERT : (CATS[key] || NO_CAT);
+  const img = Math.round(size * (size >= 40 ? .64 : .67));
+  const inner = c.icon
+    ? `<img src="/icons/categorias/${c.icon}.png" alt="" width="${img}" height="${img}">`
+    : `<i style="width:${Math.max(5, Math.round(size * .2))}px;height:${Math.max(5, Math.round(size * .2))}px;border-radius:50%;background:${c.c};opacity:.55"></i>`;
+  return `<span class="cat-ic${opts.cls ? ' ' + opts.cls : ''}" style="width:${size}px;height:${size}px;background:${c.t}">${inner}</span>`;
 }
 
 /* ---------- estado ---------- */
+const PREF_DEFAULTS = { remindBefore: 10, nagDefault: false, rollover: 'tomorrow', showOrigin: true, defaultDay: 'today', weekStart: 1, showWeekend: true, tlStart: '07:00', tlEnd: '23:00', notifyMode: null, cats: null };
 const S = {
   user: null,
   items: [],
   view: store('view') || 'list',    // list | day | week | month | undated | done | settings
   day: todayStr(),                  // dia em foco (Dia / Mês)
-  week: ymd(weekStart(new Date())),
+  week: null,
+  weekMode: store('weekMode') || 'week',   // week | work | three
   month: (() => { const d = new Date(); return ymd(new Date(d.getFullYear(), d.getMonth(), 1)); })(),
   filter: 'all',
+  order: store('order') || 'mine',  // mine | time | cat
+  monthFilter: 'all',
+  undatedFilter: 'all',
+  doneRange: 'week',
+  donePrio: false,
+  cat: null,
   openItem: null,                   // { id, ds }
   expanded: new Set(),
+  picked: new Set(),                // seleção múltipla em Sem data
   settings: null,
+  prefs: { ...PREF_DEFAULTS },
+  settingsTab: store('settingsTab') || 'avisos',
+  sbCollapsed: !!store('sbCollapsed'),
+  trayCollapsed: !!store('trayCollapsed'),
+  recent: store('recent') || [],
   pushOn: false,
 };
 
@@ -127,22 +179,42 @@ const isRepeating = it => (it.repeat || 'none') !== 'none';
 const isUndated = it => !it.start_date;
 const isMulti = it => !isRepeating(it) && !isUndated(it) && it.start_date !== it.end_date;
 const occursOn = (it, ds) => !isUndated(it) && Recurrence.occursOn(it, ds);
+/* N× por dia (Beber água 8×) */
+const perDay = it => it.repeat === 'daily' && it.target > 1 ? it.target : 0;
+const countOn = (it, ds) => (it.counts && it.counts[ds]) || ((it.completions || []).includes(ds) ? 1 : 0);
+/* N× por semana: quantas vezes já foi feito na semana de ds */
+function weekCount(it, ds) {
+  const ws = ymd(weekStart(parse(ds)));
+  return (it.completions || []).filter(c => c >= ws && c <= shift(ws, 6)).length;
+}
 
 /* Concluído: quem repete é por ocorrência; o resto é concluído uma vez só */
 function isDone(it, ds) {
   const c = it.completions || [];
+  if (perDay(it)) return countOn(it, ds) >= perDay(it);
   if (isRepeating(it)) return c.includes(ds);
   return c.length > 0;
 }
 const doneDate = it => (it.completions || []).slice().sort().pop();
+/* hora em que foi dado como feito (Feita às 07:40) */
+function doneAt(it, ds) {
+  const d = ds && it.done_at && it.done_at[ds] ? ds : doneDate(it);
+  const s = it.done_at && it.done_at[d];
+  return s ? hhmm(fromSql(s)) : '';
+}
+
+/* Prazo: hora limite (tarefa com hora e sem fim) ou dia limite (fim depois do início) */
+const hasTimeDue = it => it.kind === 'task' && !!it.time && !it.end_time;
+const hasDateDue = it => it.kind === 'task' && isMulti(it);
+const hasDue = it => !isRepeating(it) && (hasTimeDue(it) || hasDateDue(it));
 
 /* Item sem repetição que passou do fim sem ser feito.
-   Com horário marcado é prazo (venceu); sem horário ele só "veio" para hoje. */
+   Com prazo ele venceu; sem prazo ele só "veio" para hoje. */
 function rolled(it) {
   const t = todayStr();
   if (it.kind !== 'task' || isRepeating(it) || isUndated(it)) return null;
   if (it.end_date >= t || isDone(it)) return null;
-  return { from: it.end_date, deadline: !!it.time };
+  return { from: it.end_date, deadline: !!it.time || it.start_date !== it.end_date };
 }
 
 const sortItems = (a, b) =>
@@ -151,9 +223,12 @@ const sortItems = (a, b) =>
   (a.time || '').localeCompare(b.time || '') ||
   a.id - b.id;
 const sortByTime = (a, b) => (a.time ? 0 : 1) - (b.time ? 0 : 1) || (a.time || '').localeCompare(b.time || '') || sortItems(a, b);
+const sortByCat = (a, b) => catList().indexOf(catKey(a)) - catList().indexOf(catKey(b)) || sortByTime(a, b);
+const sorter = () => S.order === 'time' ? sortByTime : S.order === 'cat' ? sortByCat : sortItems;
 
 /* Tudo que pertence a um dia. Tarefa de vários dias aparece só no dia atual
-   do intervalo (não repete em todos); evento de vários dias aparece em cada um. */
+   do intervalo (não repete em todos); evento de vários dias aparece em cada um.
+   N× por semana some depois que a meta da semana foi batida. */
 function itemsOn(ds, { withRolled = false } = {}) {
   const t = todayStr();
   const out = [];
@@ -167,6 +242,7 @@ function itemsOn(ds, { withRolled = false } = {}) {
       const anchor = it.start_date >= t ? it.start_date : (t <= it.end_date ? t : it.end_date);
       if (ds !== anchor && !(isDone(it) && ds === (doneDate(it) || anchor))) continue;
     }
+    if (it.repeat === 'xweek' && !(it.completions || []).includes(ds) && weekCount(it, ds) >= (it.target || 1)) continue;
     out.push(it);
   }
   return out.sort(sortItems);
@@ -185,22 +261,37 @@ function durationOf(it) {
   return 0;
 }
 
+const todosOf = it => (it.content || []).filter(b => b.type === 'todo');
 function checklist(it) {
-  const todos = (it.content || []).filter(b => b.type === 'todo');
+  const todos = todosOf(it);
   return todos.length ? { done: todos.filter(b => b.done).length, total: todos.length } : null;
 }
 function notePreview(it) {
-  const p = (it.content || []).find(b => b.type === 'p' && b.text);
+  const p = (it.content || []).find(b => b.type !== 'todo' && b.type !== 'img' && b.text);
   return p ? p.text : '';
 }
 
-const REPEAT_LABEL = { none: 'Não repete', daily: 'Todo dia', weekdays: 'Seg a sex', weekly: 'Toda semana', monthly: 'Todo mês' };
+const REPEAT_LABEL = { none: 'Não repete', daily: 'Todo dia', weekdays: 'Seg a sex', weekly: 'Toda semana', monthly: 'Todo mês', yearly: 'Todo ano', xweek: 'Por semana' };
+const daysLabel = days => {
+  const names = days.slice().sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7)).map(d => DOW[d]);
+  return names.length > 1 ? cap(names.slice(0, -1).join(', ') + ' e ' + names.slice(-1)) : cap(names[0] || '');
+};
 function repeatLabel(it) {
   const r = it.repeat || 'none';
+  const days = Recurrence.daysOf(r);
+  if (days) return daysLabel(days);
+  if (perDay(it)) return `${it.target}× por dia`;
+  if (r === 'xweek') return `${it.target || 1}× por semana`;
   if (r === 'weekly' && it.start_date) return `Toda ${DOW_LONG[parse(it.start_date).getDay()]}`;
   if (r === 'monthly' && it.start_date) return `Todo dia ${parse(it.start_date).getDate()}`;
-  return REPEAT_LABEL[r];
+  if (r === 'yearly' && it.start_date) return `Todo ${parse(it.start_date).getDate()} de ${MONTHS[parse(it.start_date).getMonth()]}`;
+  return REPEAT_LABEL[r] || REPEAT_LABEL.none;
 }
+const repeatKind = it => {
+  const r = it.repeat || 'none';
+  if (Recurrence.daysOf(r)) return 'dias fixos';
+  return { daily: perDay(it) ? 'meta do dia' : 'diário', weekdays: 'dias úteis', weekly: 'semanal', monthly: 'mensal', yearly: 'anual', xweek: 'meta da semana' }[r] || '';
+};
 
 /* sequência de dias com pelo menos uma conclusão, terminando hoje ou ontem */
 function streak() {
@@ -210,4 +301,45 @@ function streak() {
   if (!days.has(d)) d = shift(d, -1);
   while (days.has(d)) { n++; d = shift(d, -1); }
   return { n, days };
+}
+
+/* horizonte de quem está sem data */
+const HORIZON = { week: 'Esta semana', month: 'Este mês', someday: 'Algum dia' };
+const horizonOf = it => it.horizon || 'week';
+
+/* carga de um dia (para sugestões e anel) */
+const loadOf = ds => itemsOn(ds).filter(it => !isDone(it, ds)).length;
+function loadWord(ds) {
+  const n = itemsOn(ds).length;
+  return n === 0 ? 'livre' : n <= 2 ? 'quase livre' : n <= 4 ? 'normal' : 'dia cheio';
+}
+
+/* Texto rápido: "Pagar IPVA #casa !principal @sexta 14:00" */
+function parseQuick(text, baseDay) {
+  let title = text, cat = null, prio = false, day = baseDay, time = '';
+  title = title.replace(/(^|\s)#(\S+)/g, (m, sp, w) => {
+    const norm = s => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+    const k = catList().find(k => norm(CATS[k].n).startsWith(norm(w)) || k.startsWith(norm(w)));
+    if (k) { cat = k; return ''; }
+    return m;
+  });
+  title = title.replace(/(^|\s)!(principal|!)?(?=\s|$)/gi, () => { prio = true; return ''; });
+  title = title.replace(/(^|\s)@(\S+)(\s+\d{1,2}(:\d{2}|h\d{0,2})?)?/gi, (m, sp, w, tm) => {
+    const norm = w.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+    const t = todayStr();
+    let ok = true;
+    const hm = (s) => { const x = s.trim().replace('h', ':').replace(/:$/, ':00'); const [h, mm = '00'] = x.split(':'); return `${pad(+h)}:${pad(+mm || 0)}`; };
+    if (/^\d{1,2}(:\d{2}|h\d{0,2})$/.test(norm)) { time = hm(norm); return ''; }
+    if (norm === 'hoje') day = t;
+    else if (norm === 'amanha') day = shift(t, 1);
+    else if (/^\d{1,2}\/\d{1,2}$/.test(norm)) { const [d, mo] = norm.split('/').map(Number); let y = new Date().getFullYear(); let c = ymd(new Date(y, mo - 1, d)); if (c < t) c = ymd(new Date(y + 1, mo - 1, d)); day = c; }
+    else {
+      const i = DOW.map(x => x.normalize('NFD').replace(/[̀-ͯ]/g, '')).findIndex(x => norm.startsWith(x));
+      if (i >= 0) { const add = (i - new Date().getDay() + 7) % 7 || 7; day = shift(t, add); } else ok = false;
+    }
+    if (!ok) return m;
+    if (tm) time = hm(tm);
+    return '';
+  });
+  return { title: title.replace(/\s+/g, ' ').trim(), cat, prio, day, time };
 }

@@ -1,47 +1,106 @@
 /* ==========================================================
-   Calenday — interação: render, concluir, detalhe, nova tarefa
+   Calenday — render, ações sobre tarefas e o detalhe
    ========================================================== */
-
-/* ---------- render ---------- */
 const VIEWS = { list: renderList, day: renderDay, week: renderWeek, month: renderMonth, undated: renderUndated, done: renderDone, settings: renderSettings };
+const scrollMem = {};
 
 function render() {
-  const main = $('main');
-  const scroll = main.scrollTop;
+  const app = $('app');
+  if (S.openItem && !byId(S.openItem.id)) S.openItem = null;
+  const v = S.view;
   renderSidebar();
-  (VIEWS[S.view] || renderList)(main);
-  main.scrollTop = scroll;
-  $$('#tabbar [data-go]').forEach(b => b.classList.toggle('on', b.dataset.go === S.view || (S.view === 'day' && b.dataset.go === 'week') || (S.view === 'month' && b.dataset.go === 'week')));
-  renderDetail();
+  const main = $('main');
+  const sc = main.querySelector('.scroll');
+  if (sc && main.dataset.v) scrollMem[main.dataset.v] = sc.scrollTop;
+  main.className = `main v-${v}`;
+  main.dataset.v = v;
+  VIEWS[v](main);
+  const sc2 = main.querySelector('.scroll');
+  if (sc2 && scrollMem[v]) sc2.scrollTop = scrollMem[v];
+
+  let rc = '', panel = '';
+  const off = S.trayCollapsed;
+  if (S.openItem && v !== 'settings') rc = 'r-detail';
+  else if (v === 'week') { rc = 'r-week'; panel = off ? '' : trayHtml(); }
+  else if (v === 'month') { rc = 'r-month'; panel = off ? '' : monthPanelHtml(); }
+  else if (v === 'undated') { rc = 'r-undated'; panel = undatedPanelHtml(); }
+  else if (v === 'done') { rc = 'r-done'; panel = donePanelHtml(); }
+  else if (v === 'list') { panel = listPanelHtml(); rc = panel ? 'r-list' : ''; }
+  app.className = ['app', railOn() ? 'sb-rail' : '', rc, (v === 'week' || v === 'month') && off && rc !== 'r-detail' ? 'tray-off' : ''].filter(Boolean).join(' ');
+  if (rc === 'r-detail') renderDetail();
+  else {
+    flushDetail();
+    detailEditor = null;
+    const side = $('detail');
+    side.dataset.id = '';
+    side.innerHTML = panel;
+  }
+  $$('#tabbar [data-go]').forEach(b => b.classList.toggle('on', b.dataset.go === S.view));
 }
 
 function go(view, opts = {}) {
-  if (view === 'day' && opts.day) S.day = opts.day;
+  if (opts.day) S.day = opts.day;
   if (view === 'week' && opts.day) S.week = ymd(weekStart(parse(opts.day)));
-  if (S.view !== view) { $('main').scrollTop = 0; renderWeek.scrolled = false; }
+  if (view === 'month' && opts.day) { const d = parse(opts.day); S.month = ymd(new Date(d.getFullYear(), d.getMonth(), 1)); }
+  if (view !== S.view) { S.picked.clear(); if (view === 'settings') S.openItem = null; }
   S.view = view;
-  store('view', ['settings'].includes(view) ? 'list' : view);
-  if (view === 'settings') loadSettings();
+  store('view', view);
+  render();
+  const sc = $('main').querySelector('.scroll');
+  if (sc && !opts.keepScroll) sc.scrollTop = 0;
+}
+
+function navigate(n) {
+  const t = todayStr();
+  if (n === 'today') {
+    S.day = t; S.week = ymd(weekStart(new Date())); S.threeFrom = t;
+    S.month = ymd(new Date(new Date().getFullYear(), new Date().getMonth(), 1));
+  }
+  if (n === 'day-prev' || n === 'day-next') S.day = shift(S.day, n === 'day-next' ? 1 : -1);
+  if (n === 'week-prev' || n === 'week-next') S.week = shift(S.week, n === 'week-next' ? 7 : -7);
+  if (n === 'three-prev' || n === 'three-next') S.threeFrom = shift(S.threeFrom || t, n === 'three-next' ? 3 : -3);
+  if (n === 'month-prev' || n === 'month-next') {
+    const d = parse(S.month);
+    S.month = ymd(new Date(d.getFullYear(), d.getMonth() + (n === 'month-next' ? 1 : -1), 1));
+    const nd = parse(S.month);
+    S.day = nd.getFullYear() === new Date().getFullYear() && nd.getMonth() === new Date().getMonth() ? t : S.month;
+  }
+  if (n === 'mday-prev' || n === 'mday-next') {
+    S.day = shift(S.day, n === 'mday-next' ? 1 : -1);
+    const d = parse(S.day);
+    S.month = ymd(new Date(d.getFullYear(), d.getMonth(), 1));
+  }
   render();
 }
 
+/* ---------- toast ---------- */
 let toastTimer;
-function toast(msg, action) {
+function toast(msg, action, opts = {}) {
   const t = $('toast');
-  t.innerHTML = `<span class="tk">${ic('done', 'xs')}</span><span>${esc(msg)}</span>${action ? `<button>${action.label}${action.label === 'Desfazer' ? '<kbd>⌘Z</kbd>' : ''}</button>` : ''}`;
+  t.classList.remove('big');
+  t.innerHTML = `<span class="l">${opts.err ? '' : `<span class="ok">${CHECK}</span>`}<span>${esc(msg)}</span>${opts.em ? `<em>${esc(opts.em)}</em>` : ''}</span>${action ? `<button>${action.label}${action.kbd ? `<kbd>${action.kbd}</kbd>` : action.label === 'Desfazer' ? '<kbd>⌘Z</kbd>' : ''}</button>` : ''}`;
   t.classList.add('show');
-  toast.undo = action ? action.fn : null;
+  toast.undo = action && action.label === 'Desfazer' ? action.fn : null;
+  toast.action = action || null;
   if (action) t.querySelector('button').onclick = () => { hideToast(); action.fn(); };
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(hideToast, action ? 5000 : 2400);
+  toastTimer = setTimeout(hideToast, action ? 5500 : 2600);
 }
-function hideToast() { $('toast').classList.remove('show'); toast.undo = null; }
+function bigToast(title, sub, small) {
+  const t = $('toast');
+  t.classList.add('big', 'show');
+  t.innerHTML = `<b>${esc(title)}</b><span>${esc(sub)}</span>${small ? `<small>${esc(small)}</small>` : ''}`;
+  toast.undo = null; toast.action = null;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(hideToast, 3600);
+}
+function hideToast() { $('toast').classList.remove('show'); toast.undo = null; toast.action = null; }
+const fail = e => toast(e.message || 'Algo deu errado', null, { err: true });
 
 /* ==========================================================
-   CONCLUIR — folhas, risco e a preguiça andando no galho
+   CONCLUIR — folhas e a preguiça andando no galho
    ========================================================== */
 let lastBurst = 0;
-
 function leafBurst(x, y, colors) {
   if (reduceMotion()) return;
   const layer = $('leaf-layer');
@@ -66,7 +125,6 @@ function leafBurst(x, y, colors) {
     ], { duration: 560, easing: 'cubic-bezier(.23,1,.32,1)' }).onfinish = () => el.remove();
   }
 }
-
 function leafRain() {
   if (reduceMotion()) return;
   const layer = $('leaf-layer');
@@ -91,8 +149,6 @@ function leafRain() {
     ], { duration: 2000 + Math.random() * 600, delay: i * 70, easing: 'cubic-bezier(.33,0,.67,1)' }).onfinish = () => el.remove();
   }
 }
-
-/* move a preguiça para o novo ponto do galho com mola */
 function updateGalho() {
   const old = $('sloth');
   const oldLeft = old ? old.style.left : null;
@@ -103,106 +159,129 @@ function updateGalho() {
   sl.animate([{ left: oldLeft, transform: 'rotate(-10.7deg)' }, { left: to, transform: 'rotate(-18deg)', offset: .6 }, { left: to, transform: 'rotate(-6deg)', offset: .82 }, { left: to, transform: 'rotate(-10.7deg)' }],
     { duration: 620, easing: 'cubic-bezier(.34,1.3,.64,1)' });
 }
-
 function maybeCloseDay() {
   const t = todayStr();
   const st = dayStats(t);
   if (st.total < 3 || st.done !== st.total || store('closed') === t) return;
   store('closed', t);
-  setTimeout(() => {
-    leafRain();
-    toast('Dia fechado. A preguiça foi dormir.');
-  }, 300);
+  setTimeout(() => { leafRain(); bigToast('Dia fechado', 'A preguiça foi dormir.', `${plural(st.total, 'tarefa', 'tarefas')} hoje`); }, 350);
 }
 
-async function setDone(it, ds, done) {
+/* marca/desmarca. inc soma uma vez (N× por dia) */
+async function setDone(it, ds, done, inc) {
   const date = ds || todayStr();
   if (done) {
-    await api(`/items/${it.id}/done`, { method: 'PUT', json: { date, done: true } });
-    it.completions = [...new Set([...(it.completions || []), date])];
+    const r = await api(`/items/${it.id}/done`, { method: 'PUT', json: { date, done: true, inc: !!inc } });
+    it.counts = { ...(it.counts || {}), [date]: r.count };
+    it.done_at = { ...(it.done_at || {}), [date]: r.done_at };
+    if (!perDay(it) || r.count >= perDay(it)) it.completions = [...new Set([...(it.completions || []), date])];
   } else {
-    // item sem repetição: desfaz qualquer data em que foi marcado
-    const dates = isRepeating(it) ? [date] : (it.completions || []);
-    for (const d of dates.length ? dates : [date]) await api(`/items/${it.id}/done`, { method: 'PUT', json: { date: d, done: false } });
+    const dates = isRepeating(it) ? [date] : ((it.completions || []).length ? it.completions : [date]);
+    for (const d of dates) await api(`/items/${it.id}/done`, { method: 'PUT', json: { date: d, done: false } });
     it.completions = isRepeating(it) ? (it.completions || []).filter(c => c !== date) : [];
+    if (it.counts) { it.counts = { ...it.counts }; for (const d of dates) delete it.counts[d]; }
   }
 }
-
+async function incOnce(it, ds, el) {
+  const before = countOn(it, ds);
+  try { await setDone(it, ds, true, true); } catch (e) { return fail(e); }
+  const r = el && el.getBoundingClientRect();
+  if (r) leafBurst(r.left + r.width / 2, r.top + r.height / 2, [catOf(it).c, '#2F8A57', '#7DB894']);
+  const n = countOn(it, ds), pd = perDay(it);
+  toast(n >= pd ? `${it.title} · meta do dia` : `${it.title} · ${n} de ${pd}`, {
+    label: 'Desfazer', fn: async () => {
+      await setDone(it, ds, false);
+      for (let i = 0; i < before; i++) await setDone(it, ds, true, true);
+      updateGalho(); render();
+    },
+  });
+  updateGalho(); render();
+  if (n >= pd) maybeCloseDay();
+}
 async function toggleCheck(btn) {
   const row = btn.closest('[data-id]');
   const it = byId(Number(row.dataset.id));
   if (!it) return;
   const ds = row.dataset.ds || todayStr();
-  const was = isDone(it, ds);
-  if (was) {
-    try { await setDone(it, ds, false); } catch (e) { return toast(e.message); }
+  if (perDay(it) && !isDone(it, ds)) return incOnce(it, ds, btn);
+  if (isDone(it, ds)) {
+    try { await setDone(it, ds, false); } catch (e) { return fail(e); }
     updateGalho(); render();
     return;
   }
-  // 1-2 · preenche o círculo e solta folhas
-  btn.classList.add('on');
-  row.classList.add('done', 'just');
+  btn.classList.add('done');
+  row.classList.add('done');
   const r = btn.getBoundingClientRect();
   const now = Date.now();
-  if (now - lastBurst > 1000) leafBurst(r.left + r.width / 2, r.top + r.height / 2, [catOf(it).c, '#2F8A57', catOf(it).c, '#7DB894', '#2F8A57', '#F0A574']);
+  if (now - lastBurst > 900) leafBurst(r.left + r.width / 2, r.top + r.height / 2, [catOf(it).c, '#2F8A57', catOf(it).c, '#7DB894', '#2F8A57', '#F0A574']);
   lastBurst = now;
   try { await setDone(it, ds, true); }
-  catch (e) { btn.classList.remove('on'); row.classList.remove('done', 'just'); return toast(e.message); }
-  // 5 · a preguiça anda
+  catch (e) { btn.classList.remove('done'); row.classList.remove('done'); return fail(e); }
   setTimeout(updateGalho, 200);
   toast(`${it.title} concluída`, { label: 'Desfazer', fn: async () => { await setDone(it, ds, false); updateGalho(); render(); } });
-  // 4 · espera e a linha vai para Feitas
   setTimeout(() => {
-    if (!row.isConnected) return render();
-    if (reduceMotion() || !row.classList.contains('row')) { render(); maybeCloseDay(); return; }
+    if (!row.isConnected || reduceMotion() || !row.classList.contains('row')) { render(); maybeCloseDay(); return; }
     const h = row.offsetHeight;
     row.animate([{ height: h + 'px', opacity: 1 }, { height: '0px', opacity: 0, paddingTop: 0, paddingBottom: 0 }], { duration: 220, easing: 'cubic-bezier(.23,1,.32,1)' })
       .onfinish = () => { render(); maybeCloseDay(); };
-  }, 900);
+  }, 850);
+}
+async function doneFromDetail(it, ds, el) {
+  const d = ds || todayStr();
+  if (perDay(it) && !isDone(it, d)) return incOnce(it, d, el);
+  const was = isDone(it, d);
+  try { await setDone(it, d, !was); } catch (e) { return fail(e); }
+  if (!was) {
+    const r = el && el.getBoundingClientRect();
+    if (r) leafBurst(r.left + 20, r.top + r.height / 2, [catOf(it).c, '#2F8A57', '#7DB894']);
+    toast(`${it.title} concluída`, { label: 'Desfazer', fn: async () => { await setDone(it, d, false); updateGalho(); render(); } });
+  }
+  updateGalho(); render();
+  if (!was) maybeCloseDay();
 }
 
 /* ==========================================================
-   MUDAR DIA / AÇÕES
+   MUDAR / EDITAR
    ========================================================== */
 async function patchItem(id, body, msg) {
   const before = byId(id);
-  const snapshot = before && { start_date: before.start_date, end_date: before.end_date, time: before.time || '', end_time: before.end_time || '' };
+  const snap = before && { start_date: before.start_date || '', end_date: before.end_date || '', time: before.time || '', end_time: before.end_time || '', repeat: before.repeat || 'none', kind: before.kind, horizon: before.horizon || null, category: before.category || '', priority: before.priority, duration: before.duration || '', target: before.target || null, nag: !!before.nag };
   try {
     const { item } = await api(`/items/${id}`, { method: 'PATCH', json: body });
     putLocal(item);
     render();
-    if (msg) toast(msg, snapshot && 'start_date' in body ? { label: 'Desfazer', fn: async () => { const r = await api(`/items/${id}`, { method: 'PATCH', json: snapshot }); putLocal(r.item); render(); } } : null);
+    if (msg) toast(msg, snap ? { label: 'Desfazer', fn: async () => { const r = await api(`/items/${id}`, { method: 'PATCH', json: snap }); putLocal(r.item); render(); } } : null);
     return item;
-  } catch (e) { toast(e.message); }
+  } catch (e) { fail(e); }
 }
-const moveTo = (id, ds) => patchItem(id, { start_date: ds || '' }, ds ? `Movida para ${dayName(ds).toLowerCase() === 'hoje' ? 'hoje' : dayShort(ds)}` : 'Movida para Sem data');
-
-function nextWeekend() { const d = new Date(); const add = (6 - d.getDay() + 7) % 7 || 7; return ymd(addDays(d, d.getDay() === 6 ? 0 : add)); }
-function nextMonday() { const d = new Date(); return ymd(addDays(d, ((8 - d.getDay()) % 7) || 7)); }
-
-function loadLabel(ds) {
-  const n = itemsOn(ds).length;
-  return n === 0 ? 'livre' : n <= 2 ? 'quase livre' : n <= 4 ? 'normal' : 'dia cheio';
+const dayWord = ds => ds === todayStr() ? 'hoje' : ds === shift(todayStr(), 1) ? 'amanhã' : dayShort(ds);
+function moveTo(id, ds) {
+  const it = byId(id);
+  const body = { start_date: ds || '' };
+  if (it && isUndated(it) && ds) body.end_date = ds;
+  return patchItem(id, body, ds ? `Movida para ${dayWord(ds)}` : 'Movida para Sem data').then(item => {
+    if (item && S.openItem && S.openItem.id === id) { S.openItem.ds = ds || ''; render(); }
+    return item;
+  });
 }
-function loadBars(ds) {
-  const n = Math.min(5, itemsOn(ds).length);
-  return `<span class="lb">${[...Array(5)].map((_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</span>`;
-}
+function nextDow(dow, from = todayStr()) { const d = parse(from); return shift(from, ((dow - d.getDay()) + 7) % 7); }
+function nextWeekend() { const t = todayStr(); const d = parse(t).getDay(); return d === 6 || d === 0 ? t : nextDow(6); }
+function nextMonday() { return nextDow(1, shift(todayStr(), 1)); }
+function monthEnd(off = 0) { const d = new Date(); return ymd(new Date(d.getFullYear(), d.getMonth() + 1 + off, 0)); }
 
-/* popover genérico ancorado num elemento */
+/* ---------- popover ---------- */
 function openPop(anchor, html, onPick, opts = {}) {
   closePop();
   const layer = $('pop-layer');
   layer.innerHTML = `<div class="pop-scrim"></div><div class="pop${opts.cls ? ' ' + opts.cls : ''}">${html}</div>`;
   const pop = layer.querySelector('.pop');
-  const r = anchor.getBoundingClientRect();
+  const r = anchor && anchor.isConnected ? anchor.getBoundingClientRect() : { left: innerWidth / 2 - 150, right: innerWidth / 2 + 150, top: innerHeight / 3, bottom: innerHeight / 3 };
   const w = pop.offsetWidth, h = pop.offsetHeight;
   let left = opts.alignRight ? r.right - w : r.left;
   left = Math.max(8, Math.min(left, innerWidth - w - 8));
   let top = r.bottom + 6;
   if (top + h > innerHeight - 8) top = Math.max(8, r.top - h - 6);
   pop.style.left = left + 'px'; pop.style.top = top + 'px';
-  pop.style.transformOrigin = `${r.left + r.width / 2 - left}px ${top > r.top ? 0 : h}px`;
   layer.querySelector('.pop-scrim').onclick = closePop;
   pop.addEventListener('click', e => {
     const b = e.target.closest('[data-pick]');
@@ -210,7 +289,6 @@ function openPop(anchor, html, onPick, opts = {}) {
   });
   const di = pop.querySelector('input[type=date]');
   if (di) di.addEventListener('change', () => di.value && onPick('date:' + di.value));
-  const first = pop.querySelector('[data-pick]');
   pop._keys = e => {
     const items = $$('[data-pick]', pop);
     const k = e.key.toLowerCase();
@@ -224,667 +302,322 @@ function openPop(anchor, html, onPick, opts = {}) {
     }
     return false;
   };
+  const first = pop.querySelector('[data-pick]');
   if (first && opts.focus !== false) first.focus({ preventScroll: true });
   return pop;
 }
 function closePop() { $('pop-layer').innerHTML = ''; }
-const popOpen = () => !!$('pop-layer').querySelector('.pop');
+const popOpen = () => !!$('pop-layer').querySelector('.pop, .pal');
 
-function dayMenuHtml(title = 'Mudar para', withNone = true) {
+const loadBars = ds => {
+  const n = loadOf(ds);
+  return `<span class="load${n <= 1 ? ' light' : ''}">${[...Array(5)].map((_, i) => `<i style="height:${4 + i * 2.5}px;${i < Math.min(5, n) ? 'background:var(--ink-2)' : ''}"></i>`).join('')}</span>`;
+};
+const optRow = (pick, label, sub, key, extra = '', on = false) => `<button class="opt${on ? ' on' : ''}" data-pick="${pick}"${key ? ` data-key="${key.toLowerCase()}"` : ''}><span class="w"><span>${label}</span>${sub ? `<small>${sub}</small>` : ''}</span>${extra}${key ? `<kbd>${key}</kbd>` : ''}</button>`;
+function dayMenuHtml(title = 'Mudar para', withNone = true, cur) {
+  const t = todayStr(), tm = shift(t, 1), we = nextWeekend(), nw = nextMonday();
+  return `<div class="h"><span>${title}</span><span>carga</span></div>
+    ${optRow(t, 'Hoje', dayShort(t), 'H', loadBars(t), cur === t)}
+    ${optRow(tm, 'Amanhã', cap(DOW_LONG[parse(tm).getDay()]), 'T', loadBars(tm), cur === tm)}
+    ${optRow(we, 'Fim de semana', `${dayShort(we)} · ${loadWord(we)}`, 'W', loadBars(we), cur === we)}
+    ${optRow(nw, 'Próxima semana', `${dayShort(nw)} · ${loadWord(nw)}`, 'N', loadBars(nw), cur === nw)}
+    ${withNone ? optRow('none', 'Sem data', 'fica esperando, sem atrasar', 'D', '', cur === '') : ''}
+    <hr><label class="opt"><span class="w"><span>Escolher dia…</span></span><input type="date"></label>`;
+}
+const pickDay = v => v === 'none' ? '' : v.startsWith('date:') ? v.slice(5) : v;
+function catMenuHtml(cur, withAll) {
+  return `<div class="h"><span>${withAll ? 'Filtrar por categoria' : 'Categoria'}</span></div>
+    ${withAll ? optRow('all', 'Todas', '', '0', '', !cur) : ''}
+    ${catList().map((k, i) => `<button class="opt${cur === k ? ' on' : ''}" data-pick="${k}" data-key="${i + 1}">${catIcon(k, 24)}<span class="w"><span>${esc(CATS[k].n)}</span></span><kbd>${i + 1}</kbd></button>`).join('')}
+    ${withAll ? '' : `<button class="opt${!cur ? ' on' : ''}" data-pick="none" data-key="0">${catIcon(null, 24)}<span class="w"><span>Nenhuma</span></span><kbd>0</kbd></button>`}`;
+}
+function openMoveMenu(anchor, it, ds) {
+  openPop(anchor, dayMenuHtml('Mudar para', true, isUndated(it) ? '' : ds), v => { closePop(); moveTo(it.id, pickDay(v)); }, { alignRight: true });
+}
+function openRowMenu(anchor, it, ds) {
+  const html = `${optRow('open', 'Abrir', '', '↵')}
+    ${optRow('prio', it.priority === 2 ? 'Tirar de principal' : 'Marcar como principal', '', 'P')}
+    ${isUndated(it) ? optRow('today', 'Para hoje', '', 'H') : optRow('tomorrow', 'Para amanhã', '', 'T') + optRow('undate', 'Sem data', '', 'D')}
+    <hr><button class="opt danger" data-pick="del" data-key="e">${ic('trash', 's14')}<span class="w"><span>Excluir</span></span><kbd>E</kbd></button>`;
+  openPop(anchor, html, v => {
+    closePop();
+    if (v === 'open') openItem(it.id, ds);
+    if (v === 'prio') patchItem(it.id, { priority: it.priority === 2 ? 1 : 2 });
+    if (v === 'today') moveTo(it.id, todayStr());
+    if (v === 'tomorrow') moveTo(it.id, shift(todayStr(), 1));
+    if (v === 'undate') moveTo(it.id, '');
+    if (v === 'del') deleteItem(it);
+  }, { alignRight: true });
+}
+function openOrderMenu(anchor) {
+  const o = S.order;
+  openPop(anchor, `<div class="h"><span>Ordem</span></div>${optRow('mine', 'Minha', 'principais primeiro, depois horário', '1', '', o === 'mine')}${optRow('time', 'Horário', 'do mais cedo ao mais tarde', '2', '', o === 'time')}${optRow('cat', 'Categoria', 'agrupa pela ordem das categorias', '3', '', o === 'cat')}`,
+    v => { closePop(); S.order = v; store('order', v); render(); }, { alignRight: true });
+}
+function openCatFilter(anchor) {
+  openPop(anchor, catMenuHtml(S.cat, true), v => { closePop(); S.cat = v === 'all' ? null : v; render(); }, { alignRight: true });
+}
+function openTimePop(anchor, it, dueOnly) {
+  const isTask = it.kind !== 'event';
+  const pop = openPop(anchor, `<div class="h"><span>${dueOnly ? 'Prazo com hora' : 'Horário'}</span></div>
+    <div class="tpair"><label>${dueOnly ? 'Até' : 'Começa'}<input type="time" id="tp-s" value="${it.time || ''}"></label>${dueOnly ? '' : `<label>Termina<input type="time" id="tp-e" value="${it.end_time || ''}"></label>`}</div>
+    ${isTask && !dueOnly ? '<div style="padding:0 10px 4px;font-size:12px;color:var(--ink-3)">Só o começo vira prazo ("até").</div>' : ''}
+    <div class="pfoot"><button class="ghost" data-pick="clear">Sem horário</button><button class="btn dark" data-pick="ok">Salvar</button></div>`, v => {
+    const s = $('tp-s').value, e = $('tp-e') ? $('tp-e').value : '';
+    closePop();
+    if (v === 'clear') return patchItem(it.id, { time: '', end_time: '' });
+    const body = { time: s, end_time: dueOnly ? '' : e };
+    if (isUndated(it) && s) { body.start_date = todayStr(); body.end_date = todayStr(); }
+    patchItem(it.id, body);
+  }, { focus: false });
+  setTimeout(() => $('tp-s') && $('tp-s').focus(), 30);
+  pop.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); pop.querySelector('[data-pick="ok"]').click(); } });
+}
+const DUR_OPTS = [[5, '5 min'], [10, '10 min'], [15, '15 min'], [30, '30 min'], [45, '45 min'], [60, '1h'], [90, '1h30'], [120, '2h'], [180, '3h']];
+function openDurPop(anchor, cur, onPick) {
+  openPop(anchor, `<div class="h"><span>Duração</span><span>estimativa</span></div><div class="gridp">${DUR_OPTS.map(([v, l]) => `<button class="${cur === v ? 'on' : ''}" data-pick="${v}">${l}</button>`).join('')}</div><hr>${optRow('0', 'Sem tempo', 'estica no que sobrar do dia', '0', '', !cur)}`,
+    v => { closePop(); onPick(Number(v)); });
+}
+function openDuePop(anchor, it) {
   const t = todayStr();
-  const opt = (pick, label, sub, key, extra = '') => `<button class="pi" data-pick="${pick}" data-key="${key}"><span><b>${label}</b><small>${sub}</small></span>${extra}<kbd>${key.toUpperCase()}</kbd></button>`;
-  const tm = shift(t, 1), we = nextWeekend(), nw = nextMonday();
-  return `<div class="pop-h"><span>${title}</span><span>carga do dia</span></div>
-    ${opt(t, 'Hoje', dayShort(t), 'h', loadBars(t))}
-    ${opt(tm, 'Amanhã', `${DOW_LONG[parse(tm).getDay()]}, ${parse(tm).getDate()}`, 't', loadBars(tm))}
-    ${opt(we, 'Fim de semana', `${dayShort(we)} · ${loadLabel(we)}`, 'w', loadBars(we))}
-    ${opt(nw, 'Próxima semana', `${dayShort(nw)} · ${loadLabel(nw)}`, 'n', loadBars(nw))}
-    ${withNone ? opt('none', 'Sem data', 'volta quando der', 'd') : ''}
-    <label class="pi pick-date"><span><b>Escolher dia…</b></span><input type="date"></label>`;
+  const fri = nextDow(5), we = nextDow(0, nextWeekend());
+  const cur = hasDateDue(it) ? it.end_date : null;
+  openPop(anchor, `<div class="h"><span>Prazo</span><span>fica e avisa</span></div>
+    ${optRow(t, 'Hoje', dayShort(t), 'H', '', cur === t)}${optRow(shift(t, 1), 'Amanhã', dayShort(shift(t, 1)), 'T', '', cur === shift(t, 1))}
+    ${optRow(fri, 'Sexta', dayShort(fri), 'S', '', cur === fri)}${optRow(we, 'Fim de semana', dayShort(we), 'W', '', cur === we)}
+    ${optRow(monthEnd(), 'Fim do mês', dayShort(monthEnd()), 'M', '', cur === monthEnd())}
+    ${it.kind !== 'event' ? optRow('hour', 'Até um horário…', it.time && !it.end_time ? `até ${it.time}` : 'no dia da tarefa', 'R') : ''}
+    <hr><label class="opt"><span class="w"><span>Escolher dia…</span></span><input type="date"></label>
+    ${optRow('none', 'Sem prazo', 'passa adiante sem cobrança', '0', '', !hasDue(it))}`, v => {
+    closePop();
+    if (v === 'hour') return openTimePop(anchor, it, true);
+    if (v === 'none') return patchItem(it.id, { end_date: it.start_date || '', time: hasTimeDue(it) ? '' : it.time || '' });
+    const d = pickDay(v);
+    let start = it.start_date || t;
+    if (start > d) start = d < t ? d : t;
+    const body = { start_date: start, end_date: d, kind: 'task' };
+    if (isRepeating(it)) body.repeat = 'none';
+    patchItem(it.id, body, `Prazo: ${dayWord(d)}`);
+  });
+}
+function repeatMenuHtml(cur, target, day) {
+  const d = day ? parse(day) : new Date();
+  const rows = [['none', 'Não repete'], ['daily', 'Todo dia'], ['xday', 'N× por dia'], ['weekdays', 'Seg a sex'], ['weekly', `Toda ${DOW_LONG[d.getDay()]}`], ['xweek', 'N× por semana'], ['days:1,3,5', 'Seg · qua · sex'], ['monthly', `Todo dia ${d.getDate()}`], ['yearly', 'Todo ano']];
+  const isOn = k => k === 'xday' ? cur === 'daily' && target > 1 : k === 'daily' ? cur === 'daily' && !(target > 1) : cur === k;
+  return `<div class="h"><span>Repete</span></div>${rows.map(([k, l], i) => optRow(k, l, k === 'xday' && isOn(k) ? `${target}× por dia` : k === 'xweek' && isOn(k) ? `${target || 1}× por semana` : '', String(i), '', isOn(k))).join('')}`;
+}
+function openNPop(anchor, title, from, to, cur, onPick) {
+  const ns = []; for (let i = from; i <= to; i++) ns.push(i);
+  openPop(anchor, `<div class="h"><span>${title}</span></div><div class="gridp">${ns.map(n => `<button class="${cur === n ? 'on' : ''}" data-pick="${n}" data-key="${n}">${n}×</button>`).join('')}</div>`, v => { closePop(); onPick(Number(v)); });
+}
+function openRepeatPop(anchor, it) {
+  openPop(anchor, repeatMenuHtml(it.repeat || 'none', it.target, it.start_date), v => {
+    closePop();
+    const base = isUndated(it) ? { start_date: todayStr(), end_date: todayStr() } : {};
+    const fix = hasDateDue(it) ? { end_date: it.start_date } : {};
+    if (v === 'xday') return openNPop(anchor, 'Quantas vezes por dia?', 2, 10, perDay(it), n => patchItem(it.id, { ...base, ...fix, repeat: 'daily', target: n }));
+    if (v === 'xweek') return openNPop(anchor, 'Quantas vezes por semana?', 1, 6, it.target || 1, n => patchItem(it.id, { ...base, ...fix, repeat: 'xweek', target: n > 1 ? n : null }));
+    patchItem(it.id, { ...(v === 'none' ? {} : base), ...(v === 'none' ? {} : fix), repeat: v, target: null });
+  });
+}
+function openHorizonPop(anchor, cur, onPick) {
+  openPop(anchor, `<div class="h"><span>Horizonte</span></div>${optRow('week', 'Esta semana', '', '1', '', cur === 'week')}${optRow('month', 'Este mês', '', '2', '', cur === 'month')}${optRow('someday', 'Algum dia', 'ideias soltas', '3', '', cur === 'someday')}`,
+    v => { closePop(); onPick(v); });
 }
 
-function openMoveMenu(anchor, it) {
-  openPop(anchor, dayMenuHtml(), pick => {
-    closePop();
-    const ds = pick === 'none' ? '' : pick.startsWith('date:') ? pick.slice(5) : pick;
-    moveTo(it.id, ds);
-  }, { alignRight: true });
+/* excluir com uma janela para desfazer */
+function deleteItem(it) {
+  const idx = S.items.indexOf(it);
+  if (idx < 0) return;
+  S.items.splice(idx, 1);
+  if (S.openItem && S.openItem.id === it.id) S.openItem = null;
+  render();
+  let undone = false;
+  const timer = setTimeout(() => { if (!undone) api(`/items/${it.id}`, { method: 'DELETE' }).catch(fail); }, 5600);
+  toast(`${it.title} excluída`, { label: 'Desfazer', fn: () => { undone = true; clearTimeout(timer); S.items.splice(idx, 0, it); render(); } });
+}
+
+/* criar tarefa rápida (linha "Adicionar…", paleta, Repetir amanhã) */
+async function quickCreate(fields) {
+  const fd = new FormData();
+  const f = { kind: 'task', repeat: 'none', priority: 1, nag: S.prefs.nagDefault ? 1 : 0, content: '[]', ...fields };
+  if (!f.end_date) f.end_date = f.start_date || '';
+  for (const [k, v] of Object.entries(f)) if (v != null) fd.append(k, v === true ? '1' : v === false ? '0' : v);
+  const { item } = await api('/items', { method: 'POST', body: fd });
+  putLocal(item);
+  return item;
 }
 
 /* ==========================================================
    DETALHE
    ========================================================== */
 let detailEditor = null, detailSaveTimer = null;
-
 function openItem(id, ds) {
   const it = byId(id);
   if (!it) return;
-  S.openItem = { id, ds: ds || (isUndated(it) ? '' : (occursOn(it, todayStr()) ? todayStr() : it.start_date)) };
+  flushDetail();
+  if (!S.openItem) S.sbForceOpen = false;
+  const t = todayStr();
+  S.openItem = { id, ds: ds != null && ds !== '' ? ds : (isUndated(it) ? '' : (occursOn(it, t) || rolled(it) ? t : it.start_date)) };
+  S.recent = [id, ...(S.recent || []).filter(x => x !== id)].slice(0, 6);
+  store('recent', S.recent);
+  if (S.view === 'settings') S.view = 'list';
   render();
 }
-function closeItem() { flushDetail(); S.openItem = null; render(); }
-
+function closeItem() { flushDetail(); S.openItem = null; S.sbForceOpen = false; render(); }
 function flushDetail() {
-  if (detailSaveTimer) { clearTimeout(detailSaveTimer); detailSaveTimer = null; saveContent(); }
+  if (detailSaveTimer) { clearTimeout(detailSaveTimer); detailSaveTimer = null; saveNotes(); }
 }
-
-async function saveContent() {
-  if (!S.openItem || !detailEditor) return;
-  const id = S.openItem.id;
-  const { blocks, files } = detailEditor.serialize();
+async function putContent(id, blocks, files = []) {
   const fd = new FormData();
   fd.append('content', JSON.stringify(blocks));
   for (const f of files) fd.append('photos', f);
+  const { item } = await api(`/items/${id}`, { method: 'PUT', body: fd });
+  putLocal(item);
+  return item;
+}
+async function saveNotes() {
+  if (!S.openItem || !detailEditor) return;
+  const id = S.openItem.id;
+  const it = byId(id);
+  if (!it) return;
+  const { blocks, files } = detailEditor.serialize();
+  const typedTodos = blocks.some(b => b.type === 'todo');
   try {
-    const { item } = await api(`/items/${id}`, { method: 'PUT', body: fd });
-    putLocal(item);
-    if (files.length && S.openItem && S.openItem.id === id) detailEditor.load(item.content);
-    renderSidebar();
-    const row = document.querySelector(`.row[data-id="${id}"] small`);
-    if (row) row.innerHTML = rowSub(item, row.closest('.row').dataset.ds);
-    const cl = checklist(item);
-    const clEl = document.querySelector('.dt-cl');
-    if (clEl) clEl.innerHTML = cl ? `${cl.done} de ${cl.total}<i class="clbar"><i style="width:${cl.done / cl.total * 100}%"></i></i>` : '';
-  } catch (e) { toast(e.message); }
+    const item = await putContent(id, [...blocks, ...todosOf(it)], files);
+    if ((files.length || typedTodos) && S.openItem && S.openItem.id === id) detailEditor.load((item.content || []).filter(b => b.type !== 'todo'));
+    render();
+  } catch (e) { fail(e); }
 }
-
-function field(icon, label, value, act, extra = '') {
-  return `<button class="df" data-dact="${act}">${ic(icon)}<span class="k">${label}</span><span class="v">${value}</span>${extra}</button>`;
+async function saveTodos(it, todos) {
+  const notes = (it.content || []).filter(b => b.type !== 'todo');
+  try { await putContent(it.id, [...notes, ...todos]); render(); } catch (e) { fail(e); }
 }
-
+function ledeOf(it, ds) {
+  const t = todayStr();
+  const r = ds === t ? rolled(it) : null;
+  if (r && r.deadline) return 'O prazo passou. Ela fica no dia e avisa até você resolver.';
+  if (r) return `Veio de ${relDay(r.from)}. Sem prazo, então não tem atraso.`;
+  if (perDay(it)) return `Meta de ${it.target} vezes por dia. Cada clique no círculo soma uma.`;
+  if (it.repeat === 'xweek') return `Meta de ${it.target || 1}× por semana, em qualquer dia.`;
+  if (isUndated(it)) return 'Sem data: espera aqui sem atrasar. Dê um dia quando souber.';
+  if (it.kind === 'event' && it.time) return `Compromisso às ${it.time}${it.end_time ? `, até ${it.end_time}` : ''}.`;
+  if (hasTimeDue(it)) return `Precisa estar feita até ${it.time}.`;
+  if (hasDateDue(it)) return `Tem prazo até ${dayShort(it.end_date)}. Dá para fazer em qualquer dia antes.`;
+  if (isRepeating(it)) return `${repeatLabel(it)}. Se não der, volta na próxima vez.`;
+  return 'Sem hora marcada. Estica no tempo que sobrar do dia.';
+}
+function visibleIds() {
+  const ids = [];
+  for (const el of $$('#main [data-id]')) { const id = Number(el.dataset.id); if (!ids.includes(id)) ids.push(id); }
+  return ids;
+}
+function detailParts(it, ds) {
+  const done = isDone(it, ds || todayStr());
+  const ids = visibleIds();
+  const i = ids.indexOf(it.id);
+  const where = isUndated(it) ? 'Sem data' : dayName(ds || it.start_date);
+  return {
+    head: `<div class="crumb"><button class="ib2 mob-only" data-dact="close" aria-label="Voltar" style="display:none">${ic('left', 's14')}</button><span>${VIEW_NAME[S.view] || 'Lista'}</span><i>›</i><span>${where}</span><i>›</i><b>${esc(it.title)}</b></div>
+      <div class="dn"><button data-dact="prev" title="Anterior (↑)" aria-label="Anterior"${i <= 0 ? ' disabled' : ''}>${ic('up', 's14')}</button><button data-dact="next" title="Próxima (↓)" aria-label="Próxima"${i < 0 || i >= ids.length - 1 ? ' disabled' : ''}>${ic('down', 's14')}</button><button data-dact="more" title="Mais" aria-label="Mais">${ic('more', 's14')}</button><button data-dact="close" title="Fechar (Esc)" aria-label="Fechar">${ic('x', 's14')}</button></div>`,
+    icon: catIcon(catKey(it), 48, { alert: isOverdue(it, ds) && !done }),
+    lede: esc(ledeOf(it, ds)),
+    props: detailProps(it, ds),
+    cl: checklistHtml(it),
+    hist: isRepeating(it) ? historyHtml(it) : '',
+    act: activityHtml(it),
+    bar: `<div class="l">${isUndated(it) ? `<button class="ghost" data-dact="today">${ic('arrow', 's14')}Para hoje <kbd>H</kbd></button>` : `<button class="ghost" data-dact="tomorrow">${ic('arrow', 's14')}Para amanhã <kbd>T</kbd></button><button class="ghost" data-dact="undate">${ic('inbox', 's14')}Sem data <kbd>D</kbd></button>`}</div>
+      <div class="r"><button class="done-btn${done ? ' re' : ''}" data-dact="done">${done ? `${ic('undo', 's14')}Reabrir` : perDay(it) ? `${ic('plus', 's14')}Somar uma <kbd>X</kbd>` : `${ic('check', 's14')}Concluir <kbd>X</kbd>`}</button></div>`,
+  };
+}
 function renderDetail() {
   const box = $('detail');
-  const app = $('app');
-  if (!S.openItem || !byId(S.openItem.id)) {
-    if (box.dataset.id) { box.innerHTML = ''; box.dataset.id = ''; detailEditor = null; }
-    app.classList.remove('has-detail');
-    return;
-  }
   const it = byId(S.openItem.id);
   const ds = S.openItem.ds;
-  app.classList.add('has-detail');
-  const same = box.dataset.id === String(it.id);
-  const done = isDone(it, ds || todayStr());
-  const c = catOf(it);
-  const r = ds === todayStr() ? rolled(it) : null;
-  const dia = isUndated(it) ? '<span class="muted">Sem data</span>'
-    : `<b>${dayName(it.start_date)}</b> <span class="muted">${dayShort(it.start_date)}${isMulti(it) ? ` – ${dayShort(it.end_date)}` : ''}</span>`;
-  const hora = it.time ? `<b>${it.time}</b>${it.end_time ? ` <span class="muted">→ ${it.end_time}</span>` : ''}` : '<span class="muted">sem hora marcada</span>';
-  const dur = durationOf(it) ? `<b>~${fmtDur(durationOf(it))}</b> <span class="muted">estimativa, pode esticar</span>` : '<span class="muted">vazia</span>';
-  const cat = catKey(it) ? `<span class="tagc" style="background:${c.t};color:${c.c}"><i style="background:${c.c}"></i>${c.n}</span>` : '<span class="muted">nenhuma</span>';
-  const cl = checklist(it);
-  const fields = `
-    ${field('cal', 'Dia', dia + (r ? ` <span class="red-t">${r.deadline ? 'venceu' : 'veio'} ${relDay(r.from)}</span>` : ''), 'day')}
-    ${field('clock', 'Horário', hora, 'time')}
-    ${field('hourglass', 'Duração', dur, 'dur')}
-    ${field('repeat', 'Repete', isRepeating(it) ? `<b>${repeatLabel(it)}</b>` : '<span class="muted">não</span>', 'repeat')}
-    ${field('tag', 'Categoria', cat, 'cat')}
-    ${field('star', 'Principal', it.priority === 2 ? '<b>sim</b>' : '<span class="muted">não</span>', 'prio')}
-    ${field('bell', 'Insistir', it.nag ? '<b>a cada 30 min até concluir</b>' : '<span class="muted">não</span>', 'nag')}`;
-
-  if (same) {
-    box.querySelector('.dt-fields').innerHTML = fields;
-    box.querySelector('.dt-ic').outerHTML = catIcon(catKey(it), 44).replace('class="cat-ic"', 'class="cat-ic dt-ic"');
-    const ti = box.querySelector('.dt-title');
+  const p = detailParts(it, ds);
+  if (box.dataset.id === String(it.id) && box.querySelector('.dt')) {
+    $('dt-head').innerHTML = p.head;
+    $('dt-icon').innerHTML = p.icon;
+    $('dt-lede').innerHTML = p.lede;
+    $('dt-props').innerHTML = p.props;
+    if (!$('dt-cl').contains(document.activeElement)) $('dt-cl').innerHTML = p.cl;
+    $('dt-hist').innerHTML = p.hist;
+    $('dt-act').innerHTML = p.act;
+    $('dt-bar').innerHTML = p.bar;
+    const ti = box.querySelector('textarea');
     if (document.activeElement !== ti) ti.value = it.title;
-    const done2 = box.querySelector('[data-dact="done"]');
-    done2.innerHTML = done ? `${ic('repeat', 'xs')} Reabrir` : `${ic('check', 'xs')} Concluir <kbd>X</kbd>`;
-    done2.classList.toggle('btn-dark', !done);
     return;
   }
   flushDetail();
   box.dataset.id = it.id;
-  const crumb = { list: 'Lista', day: 'Dia', week: 'Semana', month: 'Mês', undated: 'Sem data', done: 'Concluídas', settings: 'Ajustes' }[S.view];
   box.innerHTML = `<div class="dt">
-    <div class="dt-top"><button class="sq mob-only" data-dact="close">${ic('left')}</button><span class="crumb">${crumb}<i>›</i>${ds ? dayName(ds) : 'Sem data'}<i>›</i><b>${esc(it.title)}</b></span><span class="grow"></span>
-      <button class="sq" data-dact="more" title="Mais">${ic('more')}</button><button class="sq desk-only" data-dact="close" title="Fechar (Esc)">${ic('x')}</button></div>
-    <div class="dt-scroll">
-      <div class="dt-head">${catIcon(catKey(it), 44).replace('class="cat-ic"', 'class="cat-ic dt-ic"')}<textarea class="dt-title" rows="1" maxlength="200">${esc(it.title)}</textarea></div>
-      <div class="dt-fields">${fields}</div>
-      <div class="dt-sec"><div class="dt-sh"><b>Nota</b><span class="dt-cl">${cl ? `${cl.done} de ${cl.total}<i class="clbar"><i style="width:${cl.done / cl.total * 100}%"></i></i>` : ''}</span></div>
-        <div class="ed" id="dt-editor"></div><input type="file" id="dt-photo" accept="image/*" multiple class="hidden"></div>
-      <div class="dt-sec small muted">Criada ${it.created_at ? relCreated(it.created_at) : ''}</div>
+    <div class="dh" id="dt-head">${p.head}</div>
+    <div class="db">
+      <div class="dtitle"><span id="dt-icon">${p.icon}</span><textarea rows="1" maxlength="200" aria-label="Título">${esc(it.title)}</textarea></div>
+      <div class="lede" id="dt-lede">${p.lede}</div>
+      <div id="dt-props">${p.props}</div>
+      <div class="sec" id="dt-cl">${p.cl}</div>
+      <div class="sec"><div class="sech"><span class="l">Nota</span><small>/ para listas · cole uma foto</small></div><div class="ed" id="dt-editor"></div><input type="file" id="dt-photo" accept="image/*" multiple class="hidden"></div>
+      <div id="dt-hist">${p.hist}</div>
+      <div id="dt-act">${p.act}</div>
     </div>
-    <div class="dt-foot">
-      ${isUndated(it) ? `<button class="ghost-btn" data-dact="today">${ic('arrow', 'xs')} Para hoje</button>` : `<button class="ghost-btn" data-dact="tomorrow">${ic('arrow', 'xs')} Para amanhã <kbd>T</kbd></button><button class="ghost-btn" data-dact="undate">Sem data <kbd>D</kbd></button>`}
-      <span class="grow"></span>
-      <button class="btn ${done ? '' : 'btn-dark'}" data-dact="done">${done ? `${ic('repeat', 'xs')} Reabrir` : `${ic('check', 'xs')} Concluir <kbd>X</kbd>`}</button>
-    </div></div>`;
+    <div class="dbar" id="dt-bar">${p.bar}</div></div>`;
   detailEditor = createEditor();
   detailEditor.init($('dt-editor'), $('dt-photo'), () => {
     clearTimeout(detailSaveTimer);
-    detailSaveTimer = setTimeout(() => { detailSaveTimer = null; saveContent(); }, 700);
+    detailSaveTimer = setTimeout(() => { detailSaveTimer = null; saveNotes(); }, 700);
   });
-  detailEditor.load(it.content || []);
-  const ti = box.querySelector('.dt-title');
+  detailEditor.load((it.content || []).filter(b => b.type !== 'todo'));
+  const ti = box.querySelector('textarea');
   const fit = () => { ti.style.height = 'auto'; ti.style.height = ti.scrollHeight + 'px'; };
   requestAnimationFrame(fit);
+  // a largura muda enquanto o painel abre (e a sidebar recolhe): medir de novo a cada mudança de largura
+  let lastW = 0;
+  if (window.ResizeObserver) new ResizeObserver(([e]) => { const w = Math.round(e.contentRect.width); if (w !== lastW) { lastW = w; fit(); } }).observe(ti);
   ti.addEventListener('input', fit);
-  ti.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); ti.blur(); } });
-  ti.addEventListener('blur', () => { const v = ti.value.trim(); if (v && v !== it.title) patchItem(it.id, { title: v }); else ti.value = it.title; });
-}
-function relCreated(s) {
-  const d = new Date(s.replace(' ', 'T') + 'Z');
-  if (isNaN(d)) return '';
-  const ds = ymd(d);
-  return ds === todayStr() ? `hoje, ${pad(d.getHours())}:${pad(d.getMinutes())}` : `em ${dayShort(ds)}`;
+  ti.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); ti.blur(); } if (e.key === 'Escape') { ti.value = it.title; ti.blur(); } });
+  ti.addEventListener('blur', () => { const cur = byId(it.id); if (!cur) return; const v = ti.value.trim(); if (v && v !== cur.title) patchItem(it.id, { title: v }); else ti.value = cur.title; });
 }
 
 function detailAction(act, el) {
+  if (!S.openItem) return;
   const it = byId(S.openItem.id);
   if (!it) return;
   const ds = S.openItem.ds;
-  if (act === 'close') return closeItem();
-  if (act === 'done') {
-    const was = isDone(it, ds || todayStr());
-    setDone(it, ds, !was).then(() => {
-      if (!was) { const r = el.getBoundingClientRect(); leafBurst(r.left + 20, r.top + r.height / 2, [catOf(it).c, '#2F8A57', '#7DB894']); toast(`${it.title} concluída`, { label: 'Desfazer', fn: async () => { await setDone(it, ds, false); updateGalho(); render(); } }); }
-      updateGalho(); render(); if (!was) maybeCloseDay();
-    }).catch(e => toast(e.message));
-    return;
-  }
-  if (act === 'tomorrow') return moveTo(it.id, shift(todayStr(), 1)).then(() => { S.openItem && (S.openItem.ds = shift(todayStr(), 1)); render(); });
-  if (act === 'today') return moveTo(it.id, todayStr()).then(() => { S.openItem && (S.openItem.ds = todayStr()); render(); });
-  if (act === 'undate') return moveTo(it.id, '').then(() => { S.openItem && (S.openItem.ds = ''); render(); });
-  if (act === 'day') return openPop(el, dayMenuHtml('Dia'), pick => {
-    closePop();
-    const nd = pick === 'none' ? '' : pick.startsWith('date:') ? pick.slice(5) : pick;
-    patchItem(it.id, { start_date: nd }).then(() => { if (S.openItem) S.openItem.ds = nd; render(); });
-  });
-  if (act === 'time') return openTimePop(el, it);
-  if (act === 'dur') {
-    const opts = [[0, 'Sem duração'], [5, '5 min'], [10, '10 min'], [15, '15 min'], [30, '30 min'], [45, '45 min'], [60, '1h'], [90, '1h30'], [120, '2h'], [180, '3h']];
-    return openPop(el, `<div class="pop-h"><span>Duração</span></div><div class="grid-picks">${opts.map(([v, l]) => `<button class="gp${(it.duration || 0) === v ? ' on' : ''}" data-pick="${v}">${l}</button>`).join('')}</div>`, v => { closePop(); patchItem(it.id, { duration: Number(v) || '' }); });
-  }
-  if (act === 'repeat') {
-    if (isUndated(it)) return toast('Dê um dia antes de repetir');
-    return openPop(el, `<div class="pop-h"><span>Repete</span></div>${Object.entries(REPEAT_LABEL).map(([k, l]) => `<button class="pi${(it.repeat || 'none') === k ? ' on' : ''}" data-pick="${k}"><span><b>${k === 'weekly' ? `Toda ${DOW_LONG[parse(it.start_date).getDay()]}` : k === 'monthly' ? `Todo dia ${parse(it.start_date).getDate()}` : l}</b></span></button>`).join('')}`, v => { closePop(); patchItem(it.id, { repeat: v }); });
-  }
-  if (act === 'cat') return openPop(el, catMenuHtml(catKey(it)), v => { closePop(); patchItem(it.id, { category: v === 'none' ? '' : v }); });
-  if (act === 'prio') return patchItem(it.id, { priority: it.priority === 2 ? 1 : 2 });
-  if (act === 'nag') return patchItem(it.id, { nag: !it.nag });
-  if (act === 'more') return openPop(el, `<button class="pi danger" data-pick="del"><span><b>${ic('trash', 'xs')} Excluir tarefa</b></span></button>`, v => { closePop(); if (v === 'del') deleteItem(it); }, { alignRight: true });
-}
-
-function catMenuHtml(cur) {
-  return `<div class="pop-h"><span>Categoria</span></div>${Object.entries(CATS).map(([k, c], i) => `<button class="pi${cur === k ? ' on' : ''}" data-pick="${k}" data-key="${i + 1}"><span class="pi-l">${catIcon(k, 24)}<b>${c.n}</b></span><kbd>${i + 1}</kbd></button>`).join('')}<button class="pi" data-pick="none" data-key="0"><span class="pi-l">${catIcon(null, 24)}<b>Nenhuma</b></span><kbd>0</kbd></button>`;
-}
-
-function openTimePop(anchor, it) {
-  const pop = openPop(anchor, `<div class="pop-h"><span>Horário</span></div>
-    <div class="time-pair pad"><label><span>Começa</span><input type="time" id="tp-s" value="${it.time || ''}"></label>${ic('arrow', 'arr')}<label><span>Termina</span><input type="time" id="tp-e" value="${it.end_time || ''}"></label></div>
-    <div class="pop-foot"><button class="ghost-btn" data-pick="clear">Sem horário</button><span class="grow"></span><button class="btn btn-dark btn-sm" data-pick="ok">Salvar</button></div>`, v => {
-    const s = $('tp-s').value, e = $('tp-e').value;
-    closePop();
-    if (v === 'clear') return patchItem(it.id, { time: '', end_time: '' });
-    if (isUndated(it) && s) return patchItem(it.id, { start_date: todayStr(), time: s, end_time: e });
-    patchItem(it.id, { time: s, end_time: e });
-  }, { focus: false });
-  setTimeout(() => $('tp-s') && $('tp-s').focus(), 30);
-  pop.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); pop.querySelector('[data-pick="ok"]').click(); } });
-}
-
-/* excluir com uma janela para desfazer antes de apagar de verdade */
-function deleteItem(it) {
-  const idx = S.items.indexOf(it);
-  S.items.splice(idx, 1);
-  if (S.openItem && S.openItem.id === it.id) S.openItem = null;
-  render();
-  let undone = false;
-  const timer = setTimeout(() => { if (!undone) api(`/items/${it.id}`, { method: 'DELETE' }).catch(e => toast(e.message)); }, 5200);
-  toast(`${it.title} excluída`, { label: 'Desfazer', fn: () => { undone = true; clearTimeout(timer); S.items.splice(idx, 0, it); render(); } });
-}
-
-/* ==========================================================
-   NOVA TAREFA — título + etiquetas, gaveta com Nota e Horário
-   ========================================================== */
-const NT = { day: null, cat: null, due: null, repeat: 'none', open: false, drawer: false, sec: null };
-let ntEditor = null;
-
-function openNew(preset = {}) {
-  closePop();
-  const draft = !preset.fresh && store('draft');
-  Object.assign(NT, { day: todayStr(), cat: S.cat || null, due: null, repeat: 'none', drawer: false, sec: null });
-  if (preset.day !== undefined) NT.day = preset.day === 'none' ? '' : preset.day;
-  $('nt-title').value = '';
-  $('nt-start').value = preset.time || ''; $('nt-end').value = preset.endTime || '';
-  ntEditor.load([]);
-  if (draft && draft.title && preset.day === undefined) {
-    Object.assign(NT, { day: draft.day ?? NT.day, cat: draft.cat, due: draft.due, repeat: draft.repeat || 'none' });
-    $('nt-title').value = draft.title;
-    $('nt-start').value = draft.start || ''; $('nt-end').value = draft.end || '';
-    if (draft.content && draft.content.length) ntEditor.load(draft.content);
-    if (draft.content && draft.content.length || draft.start) NT.drawer = true;
-    store('draft', null);
-    toast('Rascunho retomado');
-  }
-  if (preset.time) { NT.drawer = true; NT.sec = 'time'; }
-  paintNT();
-  $('nt-scrim').classList.remove('hidden'); $('nt').classList.remove('hidden');
-  requestAnimationFrame(() => { $('nt-scrim').classList.add('show'); $('nt').classList.add('show'); });
-  NT.open = true;
-  setTimeout(() => $('nt-title').focus(), 30);
-}
-
-function closeNew(saveDraft) {
-  const title = $('nt-title').value.trim();
-  if (saveDraft && title) {
-    store('draft', { title, day: NT.day, cat: NT.cat, due: NT.due, repeat: NT.repeat, start: $('nt-start').value, end: $('nt-end').value, content: ntEditor.serialize().blocks });
-    toast('Rascunho salvo', { label: 'Abrir', fn: () => openNew() });
-  }
-  NT.open = false;
-  closePop();
-  $('nt-scrim').classList.remove('show'); $('nt').classList.remove('show');
-  setTimeout(() => { if (!NT.open) { $('nt-scrim').classList.add('hidden'); $('nt').classList.add('hidden'); } }, 200);
-}
-
-function chip(key, label, value, k) {
-  const empty = value == null;
-  return `<button class="chip${empty ? ' empty' : ''}" data-chip="${key}"><span class="cl">${label}<kbd>${k}</kbd></span><span class="cv">${empty ? 'vazio' : value}</span></button>`;
-}
-function paintNT() {
-  const dayV = NT.day === '' ? 'Sem data' : NT.day === todayStr() ? 'Hoje' : NT.day === shift(todayStr(), 1) ? 'Amanhã' : dayShort(NT.day);
-  const catV = NT.cat ? `<i class="cdot" style="background:${CATS[NT.cat].c}"></i>${CATS[NT.cat].n}` : null;
-  const dueV = NT.due ? (NT.due === todayStr() ? 'Hoje' : dayShort(NT.due)) : null;
-  const repV = NT.repeat !== 'none' ? (NT.repeat === 'weekly' && NT.day ? `Toda ${DOW[parse(NT.day).getDay()]}` : REPEAT_LABEL[NT.repeat]) : null;
-  $('nt-chips').innerHTML = chip('day', 'Dia', dayV, 'D') + chip('cat', 'Categoria', catV, 'C') + chip('due', 'Prazo', dueV, 'P') + chip('repeat', 'Repete', repV, 'R');
-  $('nt').classList.toggle('drawer-open', NT.drawer);
-  $('nt-more').innerHTML = NT.drawer ? 'Ver menos <b>−</b>' : 'Mais <b>+</b>';
-  $('nt-sec-note').classList.toggle('open', NT.sec === 'note');
-  $('nt-sec-time').classList.toggle('open', NT.sec === 'time');
-  const s = $('nt-start').value, e = $('nt-end').value;
-  $('nt-time-v').textContent = s ? (e ? `${s} → ${e}` : s) : 'sem';
-  const nb = ntEditor.serialize().blocks;
-  const todos = nb.filter(b => b.type === 'todo').length;
-  $('nt-note-v').textContent = nb.length ? `${(nb.find(b => b.type === 'p') || nb[0]).text || ''}`.slice(0, 26) + (todos ? ` · ${todos} ite${todos === 1 ? 'm' : 'ns'}` : '') : 'vazia';
-  $('nt-end').disabled = !s;
-  $('nt-dur').textContent = s && e && e > s ? fmtDur(toMin(e) - toMin(s)) : '';
-}
-
-function ntChip(key) {
-  const el = document.querySelector(`[data-chip="${key}"]`);
-  if (!el) return;
-  if (key === 'day') return openPop(el, dayMenuHtml('Dia'), v => { closePop(); NT.day = v === 'none' ? '' : v.startsWith('date:') ? v.slice(5) : v; if (!NT.day) NT.repeat = 'none'; paintNT(); $('nt-title').focus(); });
-  if (key === 'cat') return openPop(el, catMenuHtml(NT.cat), v => { closePop(); NT.cat = v === 'none' ? null : v; paintNT(); $('nt-title').focus(); });
-  if (key === 'due') return openPop(el, dayMenuHtml('Prazo', false) + `<button class="pi" data-pick="nodue" data-key="0"><span><b>Sem prazo</b></span><kbd>0</kbd></button>`, v => { closePop(); NT.due = v === 'nodue' ? null : v.startsWith('date:') ? v.slice(5) : v; if (NT.due && (!NT.day || NT.day > NT.due)) NT.day = NT.due > todayStr() ? todayStr() : NT.due; paintNT(); $('nt-title').focus(); });
-  if (key === 'repeat') return openPop(el, `<div class="pop-h"><span>Repete</span></div>${Object.entries(REPEAT_LABEL).map(([k, l], i) => `<button class="pi${NT.repeat === k ? ' on' : ''}" data-pick="${k}" data-key="${i}"><span><b>${k === 'none' ? 'Não repete' : l}</b></span><kbd>${i}</kbd></button>`).join('')}`, v => { closePop(); NT.repeat = v; if (v !== 'none' && !NT.day) NT.day = todayStr(); if (v !== 'none') NT.due = null; paintNT(); $('nt-title').focus(); });
-}
-
-async function createNew() {
-  const title = $('nt-title').value.trim();
-  if (!title) { $('nt-title').focus(); $('nt').animate([{ transform: 'translate(-50%,0) translateX(0)' }, { transform: 'translate(-50%,0) translateX(-6px)' }, { transform: 'translate(-50%,0) translateX(5px)' }, { transform: 'translate(-50%,0) translateX(0)' }], { duration: 260 }); return; }
-  const { blocks, files } = ntEditor.serialize();
-  const s = $('nt-start').value, e = $('nt-end').value;
-  const fd = new FormData();
-  fd.append('title', title);
-  fd.append('kind', NT.cat === 'eventos' && s ? 'event' : 'task');
-  fd.append('start_date', NT.day || (s ? todayStr() : ''));
-  fd.append('end_date', NT.due && NT.day && NT.due > NT.day ? NT.due : (NT.day || ''));
-  fd.append('time', s); fd.append('end_time', e && e > s ? e : '');
-  fd.append('repeat', NT.repeat);
-  fd.append('category', NT.cat || '');
-  fd.append('content', JSON.stringify(blocks));
-  for (const f of files) fd.append('photos', f);
-  const btn = $('nt-create'); btn.disabled = true;
-  try {
-    const { item } = await api('/items', { method: 'POST', body: fd });
-    putLocal(item);
-    closeNew(false);
-    render();
-    const row = document.querySelector(`.row[data-id="${item.id}"], [data-id="${item.id}"]`);
-    if (row) { row.classList.add('fresh'); row.scrollIntoView({ block: 'nearest', behavior: reduceMotion() ? 'auto' : 'smooth' }); }
-    toast(item.start_date ? `Criada em ${dayName(item.start_date).toLowerCase() === 'hoje' ? 'hoje' : dayShort(item.start_date)}` : 'Criada em Sem data', { label: 'Abrir', fn: () => openItem(item.id) });
-  } catch (err) { toast(err.message); }
-  finally { btn.disabled = false; }
-}
-
-/* ==========================================================
-   BUSCA E AÇÕES RÁPIDAS (⌘K)
-   ========================================================== */
-function openSearch() {
-  closePop();
-  const layer = $('pop-layer');
-  layer.innerHTML = `<div class="pop-scrim dark"></div><div class="palette"><div class="pal-in">${ic('search')}<input id="pal-q" placeholder="Buscar tarefas ou ir para…" autocomplete="off"><kbd>Esc</kbd></div><div class="pal-list" id="pal-list"></div></div>`;
-  layer.querySelector('.pop-scrim').onclick = closePop;
-  const q = $('pal-q');
-  let sel = 0, results = [];
-  const cmds = [
-    { t: 'Nova tarefa', k: 'N', run: () => openNew(), icon: 'plus' },
-    { t: 'Ir para Lista', run: () => go('list'), icon: 'list' },
-    { t: 'Ir para Dia', run: () => go('day', { day: todayStr() }), icon: 'day' },
-    { t: 'Ir para Semana', run: () => go('week'), icon: 'week' },
-    { t: 'Ir para Mês', run: () => go('month'), icon: 'month' },
-    { t: 'Ir para Sem data', run: () => go('undated'), icon: 'inbox' },
-    { t: 'Ir para Concluídas', run: () => go('done'), icon: 'done' },
-    { t: 'Ajustes', run: () => go('settings'), icon: 'gear' },
-  ];
-  const norm = s => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
-  function paint() {
-    const v = norm(q.value.trim());
-    const items = v ? S.items.filter(it => norm(it.title).includes(v) || norm(it.description || '').includes(v)).slice(0, 8) : [];
-    const cs = cmds.filter(c => !v || norm(c.t).includes(v));
-    results = [...items.map(it => ({ t: it.title, it, run: () => { go(isUndated(it) ? 'undated' : S.view === 'settings' ? 'list' : S.view); openItem(it.id); } })), ...cs];
-    sel = Math.min(sel, results.length - 1);
-    $('pal-list').innerHTML = (items.length ? '<div class="pal-h">Tarefas</div>' : '') + results.map((r, i) => {
-      if (i === items.length && cs.length) return `<div class="pal-h">Ações</div>` + palRow(r, i);
-      return palRow(r, i);
-    }).join('') || '<div class="pal-empty">Nada encontrado</div>';
-  }
-  function palRow(r, i) {
-    return `<button class="pal-r${i === sel ? ' sel' : ''}" data-i="${i}">${r.it ? catIcon(catKey(r.it), 24) : `<span class="pal-ic">${ic(r.icon)}</span>`}<span>${esc(r.t)}</span>${r.it ? `<em>${r.it.start_date ? dayShort(r.it.start_date) : 'sem data'}</em>` : r.k ? `<kbd>${r.k}</kbd>` : ''}</button>`;
-  }
-  q.addEventListener('input', () => { sel = 0; paint(); });
-  q.addEventListener('keydown', e => {
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); sel = (sel + (e.key === 'ArrowDown' ? 1 : results.length - 1)) % Math.max(1, results.length); paint(); }
-    if (e.key === 'Enter' && results[sel]) { e.preventDefault(); const r = results[sel]; closePop(); r.run(); }
-    if (e.key === 'Escape') { e.preventDefault(); closePop(); }
-  });
-  $('pal-list').addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (b) { const r = results[Number(b.dataset.i)]; closePop(); r.run(); } });
-  paint();
-  q.focus();
-}
-
-/* ==========================================================
-   AJUSTES / PUSH
-   ========================================================== */
-async function loadSettings() {
-  try { S.settings = await api('/settings'); if (S.view === 'settings') render(); } catch {}
-}
-async function saveSetting(key, val) {
-  try { S.settings = { ...S.settings, ...(await api('/settings', { method: 'PUT', json: { [key]: val } })) }; render(); toast('Salvo'); }
-  catch (e) { toast(e.message); }
-}
-
-function b64ToUint8(base64) {
-  const padding = '='.repeat((4 - base64.length % 4) % 4);
-  const raw = atob((base64 + padding).replace(/-/g, '+').replace(/_/g, '/'));
-  return Uint8Array.from([...raw].map(c => c.charCodeAt(0)));
-}
-let swReg = null;
-async function setupPush() {
-  if (!('serviceWorker' in navigator) || !('PushManager' in window)) return;
-  try { swReg = await navigator.serviceWorker.register('/sw.js'); } catch { return; }
-  const existing = await swReg.pushManager.getSubscription();
-  if (existing) {
-    S.pushOn = true;
-    fetch(API + '/push/subscribe', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(existing) }).catch(() => {});
-  }
-  render();
-}
-async function enablePush() {
-  try {
-    if (!swReg) return toast('Este navegador não suporta avisos');
-    const perm = await Notification.requestPermission();
-    if (perm !== 'granted') { toast('Permissão negada'); return render(); }
-    const { key } = await api('/push/vapid-public-key');
-    if (!key) return toast('Servidor sem chave de push configurada');
-    const sub = await swReg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToUint8(key) });
-    await api('/push/subscribe', { method: 'POST', json: sub });
-    S.pushOn = true; render(); toast('Avisos ativados');
-  } catch (e) { toast(e.message); }
-}
-
-/* ==========================================================
-   EVENTOS
-   ========================================================== */
-document.addEventListener('click', e => {
-  const t = e.target;
-  if (t.closest('#pop-layer')) return;
-  const el = sel => t.closest(sel);
-  let b;
-  if ((b = el('[data-act="check"]'))) { e.stopPropagation(); return toggleCheck(b); }
-  if ((b = el('[data-act]')) && b.closest('[data-id]') && !b.closest('#detail')) {
-    const it = byId(Number(b.closest('[data-id]').dataset.id));
-    const a = b.dataset.act;
-    if (a === 'move') return openMoveMenu(b, it);
-    if (a === 'today') return moveTo(it.id, todayStr());
-    if (a === 'tomorrow') return moveTo(it.id, shift(todayStr(), 1));
-  }
-  if ((b = el('[data-act]'))) {
-    const a = b.dataset.act;
-    if (a === 'push') return enablePush();
-    if (a === 'push-x') { store('pushDismiss', todayStr()); return render(); }
-    if (a === 'logout') return logout();
-  }
-  if ((b = el('[data-dact]'))) return detailAction(b.dataset.dact, b);
-  if ((b = el('[data-new]'))) { const d = b.dataset.day; return openNew(d ? { day: d } : {}); }
-  if ((b = el('[data-search]'))) return openSearch();
-  if ((b = el('[data-strip]'))) return go('day', { day: b.dataset.strip });
-  if ((b = el('[data-go]'))) { if (b.dataset.go === 'day' && !b.dataset.day) S.day = S.view === 'week' ? (S.week <= todayStr() && todayStr() <= shift(S.week, 6) ? todayStr() : S.week) : S.day; return go(b.dataset.go, b.dataset.day ? { day: b.dataset.day } : {}); }
-  if ((b = el('[data-cat]'))) { S.cat = S.cat === b.dataset.cat ? null : b.dataset.cat; if (!['list', 'day', 'week', 'month', 'undated'].includes(S.view)) S.view = 'list'; return render(); }
-  if ((b = el('[data-filter]'))) { S.filter = b.dataset.filter; return render(); }
-  if ((b = el('[data-toggle]'))) {
-    const k = b.dataset.toggle;
-    const grp = b.closest('.grp, .sub-grp');
-    const open = grp.classList.contains('open');
-    if (open) { S.expanded.delete(k); S.expanded.add('x' + k); } else { S.expanded.add(k); S.expanded.delete('x' + k); }
-    grp.classList.toggle('open', !open);
-    return;
-  }
-  if ((b = el('[data-nav]'))) return navigate(b.dataset.nav);
-  if ((b = el('[data-mday]'))) { S.day = b.dataset.mday; return render(); }
-  if ((b = el('[data-open]'))) return openItem(Number(b.dataset.open), b.dataset.ds);
-  if ((b = el('[data-set]')) && b.classList.contains('sw')) return saveSetting(b.dataset.set, !b.classList.contains('on'));
-  if ((b = el('.tl-track')) && !el('.blk') && isDesktop() !== null) return timelineClick(e, b);
-  if ((b = el('[data-id]')) && !el('#detail') && !el('button,a,input,textarea')) {
-    const id = Number(b.dataset.id);
-    if (S.openItem && S.openItem.id === id && isDesktop()) return closeItem();
-    return openItem(id, b.dataset.ds);
-  }
-});
-
-document.addEventListener('change', e => {
-  const t = e.target;
-  if (t.matches('input[data-set]')) saveSetting(t.dataset.set, t.value);
-});
-
-function navigate(n) {
   const t = todayStr();
-  if (n === 'today') { S.day = t; S.week = ymd(weekStart(new Date())); S.month = ymd(new Date(new Date().getFullYear(), new Date().getMonth(), 1)); }
-  if (n === 'day-prev') S.day = shift(S.day, -1);
-  if (n === 'day-next') S.day = shift(S.day, 1);
-  if (n === 'week-prev') S.week = shift(S.week, -7);
-  if (n === 'week-next') S.week = shift(S.week, 7);
-  if (n === 'month-prev' || n === 'month-next') {
-    const d = parse(S.month);
-    S.month = ymd(new Date(d.getFullYear(), d.getMonth() + (n === 'month-next' ? 1 : -1), 1));
-    S.day = S.month <= t && t < ymd(new Date(d.getFullYear(), d.getMonth() + (n === 'month-next' ? 2 : 0), 1)) ? t : S.month;
-  }
-  render();
-}
-
-function timelineClick(e, track) {
-  const tl = track.closest('.tl');
-  const r = track.getBoundingClientRect();
-  const h0 = Number(tl.dataset.h0), h1 = Number(tl.dataset.h1);
-  const p = tl.classList.contains('tl-v') ? (e.clientY - r.top) / r.height : (e.clientX - r.left) / r.width;
-  const m = Math.round((h0 * 60 + p * (h1 - h0) * 60) / 15) * 15;
-  openNew({ day: tl.dataset.tl, time: fromMin(m), endTime: fromMin(Math.min(m + 60, 23 * 60 + 45)) });
-}
-
-/* teclado */
-document.addEventListener('keydown', e => {
-  const typing = e.target.closest('input, textarea, [contenteditable="true"]');
-  if (popOpen()) {
-    const pop = $('pop-layer').querySelector('.pop');
-    if (e.key === 'Escape') { e.preventDefault(); closePop(); if (NT.open) $('nt-title').focus(); return; }
-    if (pop && pop._keys && !e.target.matches('input[type=time], input[type=date]') && pop._keys(e)) return;
-    return;
-  }
-  if (NT.open) {
-    if (e.key === 'Escape') { e.preventDefault(); return closeNew(true); }
-    if (e.key === 'Enter' && (e.target === $('nt-title') || e.target.matches('#nt input[type=time]') || e.metaKey || e.ctrlKey) && !e.shiftKey) { e.preventDefault(); return createNew(); }
-    if (e.target === $('nt-title') && e.altKey) {
-      const map = { KeyD: 'day', KeyC: 'cat', KeyP: 'due', KeyR: 'repeat' };
-      if (map[e.code]) { e.preventDefault(); return ntChip(map[e.code]); }
+  switch (act) {
+    case 'close': return closeItem();
+    case 'prev': case 'next': {
+      const ids = visibleIds();
+      const i = ids.indexOf(it.id);
+      const n = ids[i + (act === 'next' ? 1 : -1)];
+      if (n == null) return;
+      const row = document.querySelector(`#main [data-id="${n}"]`);
+      openItem(n, row && row.dataset.ds);
+      const r2 = document.querySelector(`#main [data-id="${n}"]`);
+      if (r2) r2.scrollIntoView({ block: 'nearest' });
+      return;
     }
-    if (!typing) { const k = { d: 'day', c: 'cat', p: 'due', r: 'repeat' }[e.key.toLowerCase()]; if (k) { e.preventDefault(); return ntChip(k); } }
-    return;
+    case 'done': return doneFromDetail(it, ds, el);
+    case 'tomorrow': return moveTo(it.id, shift(t, 1));
+    case 'today': return moveTo(it.id, t);
+    case 'undate': return moveTo(it.id, '');
+    case 'day': return openPop(el, dayMenuHtml('Dia', true, isUndated(it) ? '' : it.start_date), v => { closePop(); moveTo(it.id, pickDay(v)); });
+    case 'time': return openTimePop(el, it);
+    case 'due': return openDuePop(el, it);
+    case 'dur': return openDurPop(el, it.duration || 0, v => patchItem(it.id, { duration: v || '' }));
+    case 'repeat': return openRepeatPop(el, it);
+    case 'cat': return openPop(el, catMenuHtml(catKey(it)), v => { closePop(); patchItem(it.id, { category: v === 'none' ? '' : v }); });
+    case 'nag': return patchItem(it.id, { nag: !it.nag }, it.nag ? 'Não vai mais insistir' : 'Vai insistir a cada 30 min');
+    case 'more': return openPop(el, `${optRow('prio', it.priority === 2 ? 'Tirar de principal' : 'Marcar como principal', 'aparece primeiro na lista', 'P', '', it.priority === 2)}
+        ${optRow('nag', it.nag ? 'Parar de insistir' : 'Insistir até concluir', 'aviso a cada 30 min', 'I', '', !!it.nag)}
+        ${optRow('dup', 'Duplicar', '', 'U')}
+        <hr><button class="opt danger" data-pick="del" data-key="e">${ic('trash', 's14')}<span class="w"><span>Excluir tarefa</span></span><kbd>E</kbd></button>`, v => {
+      closePop();
+      if (v === 'prio') patchItem(it.id, { priority: it.priority === 2 ? 1 : 2 });
+      if (v === 'nag') patchItem(it.id, { nag: !it.nag });
+      if (v === 'dup') quickCreate({ title: it.title, kind: it.kind, start_date: it.start_date || '', end_date: it.end_date || '', time: it.time || '', end_time: it.end_time || '', repeat: it.repeat || 'none', category: it.category || '', duration: it.duration || '', priority: it.priority, horizon: it.horizon || '', target: it.target || '', content: JSON.stringify((it.content || []).filter(b => b.type !== 'img')) }).then(n => { render(); openItem(n.id); toast('Duplicada'); }).catch(fail);
+      if (v === 'del') deleteItem(it);
+    }, { alignRight: true });
   }
-  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); return openSearch(); }
-  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && toast.undo && !typing) { e.preventDefault(); const f = toast.undo; hideToast(); return f(); }
-  if (typing) { if (e.key === 'Escape') e.target.blur(); return; }
-  if (e.metaKey || e.ctrlKey || e.altKey) return;
-  const k = e.key.toLowerCase();
-  if (k === 'n') { e.preventDefault(); return openNew(); }
-  if (k === '/') { e.preventDefault(); return openSearch(); }
-  if (e.key === 'Escape' && S.openItem) return closeItem();
-  if (S.openItem) {
-    const it = byId(S.openItem.id);
-    if (k === 'x') { const btn = document.querySelector(`.row[data-id="${it.id}"] .ck`); if (btn) return toggleCheck(btn); return detailAction('done', document.querySelector('[data-dact="done"]')); }
-    if (k === 't') return detailAction('tomorrow');
-    if (k === 'd') return detailAction('undate');
-  }
-  const views = { 1: 'list', 2: 'day', 3: 'week', 4: 'month', 5: 'undated', 6: 'done' };
-  if (views[e.key]) return go(views[e.key]);
-  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-    const dir = e.key === 'ArrowLeft' ? 'prev' : 'next';
-    if (S.view === 'day') return navigate('day-' + dir);
-    if (S.view === 'week') return navigate('week-' + dir);
-    if (S.view === 'month') return navigate('month-' + dir);
-  }
-});
-
-/* arrastar entre dias (Semana e Mês) */
-let dragId = null;
-document.addEventListener('dragstart', e => {
-  const el = e.target.closest && e.target.closest('[data-id][draggable="true"]');
-  if (!el) return;
-  dragId = Number(el.dataset.id);
-  e.dataTransfer.effectAllowed = 'move';
-  e.dataTransfer.setData('text/plain', String(dragId));
-  requestAnimationFrame(() => el.classList.add('dragging'));
-});
-document.addEventListener('dragend', e => { $$('.dragging').forEach(x => x.classList.remove('dragging')); $$('.drop-on').forEach(x => x.classList.remove('drop-on')); dragId = null; });
-document.addEventListener('dragover', e => {
-  const z = e.target.closest && e.target.closest('[data-drop]');
-  if (!z || dragId == null) return;
-  e.preventDefault();
-  $$('.drop-on').forEach(x => x !== z && x.classList.remove('drop-on'));
-  z.classList.add('drop-on');
-});
-document.addEventListener('drop', e => {
-  const z = e.target.closest && e.target.closest('[data-drop]');
-  if (!z || dragId == null) return;
-  e.preventDefault();
-  const it = byId(dragId);
-  const ds = z.dataset.drop;
-  z.classList.remove('drop-on');
-  if (it && it.start_date !== ds) moveTo(it.id, ds);
-});
-
-/* deslizar no celular (Sem data): esquerda → hoje, direita → concluir */
-let sw = null;
-document.addEventListener('pointerdown', e => {
-  const row = e.target.closest('.swipe .row');
-  if (!row || e.pointerType === 'mouse' || e.target.closest('button')) return;
-  sw = { row, x: e.clientX, y: e.clientY, dx: 0, on: false };
-});
-document.addEventListener('pointermove', e => {
-  if (!sw) return;
-  const dx = e.clientX - sw.x, dy = e.clientY - sw.y;
-  if (!sw.on && Math.abs(dy) > Math.abs(dx)) { sw = null; return; }
-  if (Math.abs(dx) > 8) sw.on = true;
-  if (!sw.on) return;
-  sw.dx = dx;
-  sw.row.style.transform = `translateX(${dx}px)`;
-  sw.row.classList.toggle('sw-l', dx < -70); sw.row.classList.toggle('sw-r', dx > 70);
-});
-document.addEventListener('pointerup', () => {
-  if (!sw) return;
-  const { row, dx, on } = sw; sw = null;
-  row.style.transition = 'transform .22s cubic-bezier(.23,1,.32,1)'; row.style.transform = '';
-  setTimeout(() => { row.style.transition = ''; row.classList.remove('sw-l', 'sw-r'); }, 230);
-  if (!on) return;
-  const it = byId(Number(row.dataset.id));
-  if (dx < -70) moveTo(it.id, todayStr());
-  else if (dx > 70) toggleCheck(row.querySelector('.ck'));
-});
-
-/* ==========================================================
-   ENTRAR
-   ========================================================== */
-let authMode = 'login';
-function showAuth() {
-  $('auth').classList.remove('hidden'); $('app').classList.add('hidden');
-  const d = new Date();
-  $('sc-date').textContent = `${DOW_LONG[d.getDay()]}, ${d.getDate()} ${MON[d.getMonth()]}`;
-  setTimeout(() => $('a-user').focus(), 50);
 }
-function setAuthMode(m) {
-  authMode = m;
-  const reg = m === 'register';
-  $('auth-title').textContent = reg ? 'Criar conta' : 'Entrar no Calenday';
-  $('auth-sub').textContent = reg ? 'Leva meio minuto.' : 'Seu dia, sem pressa.';
-  $('a-submit').textContent = reg ? 'Criar conta' : 'Entrar';
-  $('a-email-f').classList.toggle('hidden', !reg);
-  $('a-switch-txt').textContent = reg ? 'Já tem conta?' : 'Ainda não tem conta?';
-  $('a-switch').textContent = reg ? 'Entrar' : 'Criar conta';
-  $('a-pass').autocomplete = reg ? 'new-password' : 'current-password';
-  $('a-err').textContent = '';
-}
-$('a-switch').onclick = () => setAuthMode(authMode === 'login' ? 'register' : 'login');
-async function submitAuth() {
-  const username = $('a-user').value.trim(), password = $('a-pass').value, email = $('a-email').value.trim();
-  $('a-err').textContent = '';
-  $$('.fld').forEach(f => f.classList.remove('err'));
-  if (!username || !password) { $('a-err').textContent = 'Preencha usuário e senha.'; return; }
-  const btn = $('a-submit'); btn.disabled = true;
-  try {
-    await api(authMode === 'login' ? '/auth/login' : '/auth/register', { method: 'POST', json: { username, password, email } });
-    await start();
-  } catch (e) {
-    $('a-err').textContent = e.message;
-    $('a-pass').closest('.fld').classList.add('err');
-    $('a-pass').select();
-  } finally { btn.disabled = false; }
-}
-$('a-submit').onclick = submitAuth;
-['a-user', 'a-pass', 'a-email'].forEach(id => $(id).addEventListener('keydown', e => { if (e.key === 'Enter') submitAuth(); }));
-
-async function logout() {
-  await fetch(API + '/auth/logout', { method: 'POST' });
-  location.reload();
-}
-
-/* ==========================================================
-   INÍCIO
-   ========================================================== */
-async function start() {
-  const { user } = await api('/auth/me');
-  if (!user) return showAuth();
-  S.user = user;
-  $('auth').classList.add('hidden'); $('app').classList.remove('hidden');
-  await loadItems();
-  render();
-  setupPush();
-  loadSettings();
-}
-
-/* nova tarefa: listeners fixos */
-$('nt-scrim').onclick = () => closeNew(true);
-$('nt-close').onclick = () => closeNew(true);
-$('nt-create').onclick = createNew;
-$('nt-more').onclick = () => { NT.drawer = !NT.drawer; if (NT.drawer && !NT.sec) NT.sec = 'note'; paintNT(); if (NT.drawer && NT.sec === 'note') setTimeout(() => $('nt-editor').querySelector('.ed-text') && $('nt-editor').querySelector('.ed-text').focus(), 60); };
-$('nt-chips').addEventListener('click', e => { const c = e.target.closest('[data-chip]'); if (c) ntChip(c.dataset.chip); });
-$('nt-drawer').addEventListener('click', e => {
-  const h = e.target.closest('[data-sec]');
-  if (!h) return;
-  NT.sec = NT.sec === h.dataset.sec ? null : h.dataset.sec;
-  paintNT();
-  if (NT.sec === 'time') setTimeout(() => $('nt-start').focus(), 60);
-  if (NT.sec === 'note') setTimeout(() => { const t = $('nt-editor').querySelector('.ed-text'); t && t.focus(); }, 60);
-});
-['nt-start', 'nt-end'].forEach(id => $(id).addEventListener('input', paintNT));
-$('nt-start').addEventListener('keydown', e => { if (e.key === 'Tab' && !e.shiftKey) { e.preventDefault(); $('nt-end').focus(); } });
-
-ntEditor = createEditor();
-ntEditor.init($('nt-editor'), $('nt-photo'), () => paintNT());
-
-/* atualiza horários relativos e o card "Agora" a cada minuto */
-setInterval(() => { if (!$('app').classList.contains('hidden') && !NT.open && !popOpen() && !document.activeElement.closest('#detail')) render(); else renderSidebar(); }, 60000);
-let wasDesk = isDesktop();
-addEventListener('resize', () => { if (isDesktop() !== wasDesk) { wasDesk = isDesktop(); render(); } });
-document.addEventListener('visibilitychange', () => { if (!document.hidden && S.user) loadItems().then(render).catch(() => {}); });
-
-start().catch(() => showAuth());

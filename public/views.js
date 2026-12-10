@@ -1,66 +1,110 @@
 /* ==========================================================
-   Calenday — telas: sidebar e visualizações
+   Calenday — telas (fiel ao Cape): sidebar, Lista, Dia, Semana,
+   Mês, Sem data, Concluídas, Ajustes e o detalhe da tarefa
    ========================================================== */
 const ic = (id, cls = '') => `<svg class="i ${cls}"><use href="#i-${id}"/></svg>`;
+const CHECK = '<svg viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>';
 const SLOTH = '/logo.svg';
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const tarefas = n => plural(n, 'tarefa', 'tarefas');
 
-/* ---------- linha de tarefa (usada em todas as listas) ---------- */
-function rowSub(it, ds, opts = {}) {
-  const bits = [];
+/* anel de progresso pequeno (cabeçalho) */
+function ringSvg(done, total, size = 18) {
+  const r = (size - 3) / 2, c = 2 * Math.PI * r, p = total ? done / total : 0;
+  return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}"><circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="rgba(29,42,34,.1)" stroke-width="2.5"/><circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="#2F8A57" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - p)}" transform="rotate(-90 ${size / 2} ${size / 2})"/></svg>`;
+}
+
+/* ---------- informações de uma tarefa ---------- */
+const cc = it => catOf(it).c;
+function isOverdue(it, ds) {
+  const r = ds === todayStr() ? rolled(it) : null;
+  if (r && r.deadline) return true;
+  return ds === todayStr() && hasTimeDue(it) && !isRepeating(it) && !isDone(it, ds) && toMin(it.time) < nowMin();
+}
+const minsLeftLabel = min => min <= 0 ? 'venceu' : `faltam ${fmtDur(min)}`;
+/* meta (linha de baixo) de uma tarefa num dia */
+function rowMeta(it, ds, opts = {}) {
   const t = todayStr();
-  const r = ds === t ? rolled(it) : null;
+  const bits = [];
   const done = isDone(it, ds);
-  if (done) bits.push(`<span class="ok">Feita</span>`);
-  else if (r && r.deadline) bits.push(`<span class="red">Prazo venceu ${relDay(r.from)}</span>`);
-  else if (r) bits.push(`<span class="soft">${ic('repeat', 'xs')}veio de ${relDay(r.from)}</span>`);
-  else if (it.time && ds === t && it.kind === 'event') {
+  const r = ds === t ? rolled(it) : null;
+  const pd = perDay(it);
+  if (done && !pd) {
+    const at = doneAt(it, ds);
+    bits.push(`<span class="s" style="color:var(--saude)">${at ? `Feita às ${at}` : 'Feita'}</span>`);
+  } else if (r && r.deadline) {
+    bits.push(`<span class="s" style="color:var(--red)">Prazo venceu ${relDay(r.from)}</span>`);
+  } else if (isOverdue(it, ds)) {
+    bits.push(`<span class="s" style="color:var(--red)">Prazo venceu às ${it.time}</span>`);
+  } else if (r && S.prefs.showOrigin) {
+    bits.push(`<span class="pill">${ic('repeat', 's12')}veio de ${relDay(r.from)}</span>`);
+  }
+  if (!done && it.kind === 'event' && it.time && ds === t) {
     const diff = toMin(it.time) - nowMin();
     const endM = it.end_time ? toMin(it.end_time) : toMin(it.time) + 60;
-    if (diff > 0 && diff <= 180) bits.push(`<span class="blue">${fmtIn(diff)}</span>`);
-    else if (diff <= 0 && nowMin() < endM) bits.push(`<span class="blue">agora</span>`);
-  } else if (it.time && !it.end_time && it.kind === 'task' && !opts.noTime) {
-    bits.push(`<span style="color:${catOf(it).c}">até ${it.time}</span>`);
+    if (diff > 0 && diff <= 240) bits.push(`<span class="s" style="color:${cc(it)}">${fmtIn(diff)}</span>`);
+    else if (diff <= 0 && nowMin() < endM) bits.push(`<span class="s" style="color:${cc(it)}">agora</span>`);
   }
-  if (it.kind === 'task' && isMulti(it) && !done) bits.push(`até ${dayShort(it.end_date)}`);
-  if (isRepeating(it) && !opts.compact) bits.push(repeatLabel(it));
+  if (!done && hasTimeDue(it) && !isOverdue(it, ds) && !opts.noDue) {
+    bits.push(`<span class="s" style="color:${cc(it)}">até ${it.time}</span>`);
+    if (ds === t && !isRepeating(it)) bits.push(minsLeftLabel(toMin(it.time) - nowMin()));
+  }
+  if (!done && hasDateDue(it) && !(r && r.deadline)) {
+    const left = diffDays(t, it.end_date);
+    bits.push(`<span class="s" style="color:${left <= 1 ? 'var(--red)' : cc(it)}">até ${left === 0 ? 'hoje' : left === 1 ? 'amanhã' : dayShort(it.end_date)}</span>`);
+  }
+  if (pd) {
+    const n = countOn(it, ds);
+    bits.push(`<span class="pips">${[...Array(pd)].map((_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</span>`);
+    bits.push(n >= pd ? `<span class="s" style="color:var(--saude)">${n} de ${pd} · meta do dia</span>` : `${n} de ${pd} · clique no círculo soma +1`);
+  } else if (it.repeat === 'xweek') {
+    bits.push(`${weekCount(it, ds)} de ${it.target || 1} na semana`);
+  } else if (isRepeating(it) && !opts.compact) {
+    bits.push(`<span class="s">${ic('repeat', 's12')}${repeatLabel(it)}</span>`);
+  }
+  if (opts.showCat && catKey(it)) bits.push(catOf(it).n);
   const cl = checklist(it);
-  if (cl) bits.push(`${cl.done}/${cl.total}`);
+  if (cl) bits.push(`<span class="s">${ic('done', 's12')}${cl.done}/${cl.total}</span>`);
   const note = notePreview(it);
-  if (note && !opts.compact) bits.push(`<span class="note">${esc(note)}</span>`);
+  if (note && !opts.compact && bits.length < 3) bits.push(`<span class="np">${esc(note)}</span>`);
   if (opts.showDay && it.start_date) bits.push(dayShort(it.start_date));
-  return bits.join('<i class="dot">·</i>');
+  return bits.join('<span class="dot">·</span>');
 }
+/* lado direito: horário, duração ou cadência */
 function rowRight(it, ds) {
-  const r = ds === todayStr() ? rolled(it) : null;
-  if (r && r.deadline && !isDone(it, ds)) return `<button class="link-btn" data-act="today">Remarcar ${ic('arrow', 'xs')}</button>`;
-  if (it.time && it.kind === 'event') return `<b>${it.time}</b>${it.end_time ? `<span>– ${it.end_time}</span>` : ''}`;
-  if (it.time && it.end_time) return `<b>${it.time}</b><span>– ${it.end_time}</span>`;
+  const done = isDone(it, ds);
+  if (it.time && (it.kind === 'event' || it.end_time)) return `<div class="right${done ? ' soft' : ''}">${it.time}${it.end_time ? `<small>– ${it.end_time}</small>` : ''}</div>`;
+  const pd = perDay(it);
+  if (pd) {
+    const span = toMin(S.prefs.tlEnd) - toMin(S.prefs.tlStart);
+    return `<div class="right soft">a cada ${fmtDur(Math.max(15, Math.round(span / pd / 15) * 15))}</div>`;
+  }
   const d = durationOf(it);
-  if (d) return `<span>~${fmtDur(d)}</span>`;
-  if (it.time) return `<span>${it.time}</span>`;
-  return '';
+  if (d) return `<div class="right soft">~${fmtDur(d)}</div>`;
+  if (hasTimeDue(it)) return `<div class="right soft">${it.time}</div>`;
+  return `<div class="right soft"></div>`;
 }
 function rowHtml(it, ds, opts = {}) {
-  const done = isDone(it, ds || todayStr());
+  const done = isDone(it, ds);
   const sel = S.openItem && S.openItem.id === it.id;
   const drag = !isRepeating(it) && opts.drag !== false;
-  return `<div class="row${done ? ' done' : ''}${sel ? ' sel' : ''}${it.priority === 2 ? ' prio' : ''}" data-id="${it.id}" data-ds="${ds || ''}" ${drag ? 'draggable="true"' : ''}>
-    <button class="ck${done ? ' on' : ''}" data-act="check" aria-label="${done ? 'Desmarcar' : 'Concluir'}"><svg><use href="#i-check"/></svg></button>
-    ${opts.noIcon ? '' : catIcon(catKey(it), 30)}
-    <div class="rt"><span class="ttl">${esc(it.title)}${it.priority === 2 ? ic('flag', 'xs prio-f') : ''}<i class="strike"></i></span><small>${rowSub(it, ds, opts)}</small></div>
-    <div class="rr">${rowRight(it, ds)}</div>
-    ${opts.actions ? `<div class="ra">${opts.actions}</div>` : `<div class="ra"><button class="mini" data-act="move" title="Mudar dia">${ic('cal')}</button></div>`}
+  const pd = perDay(it);
+  const alert = isOverdue(it, ds) && !done;
+  const chk = pd && !done
+    ? `<button class="chk" data-act="check" aria-label="Somar uma">${countOn(it, ds) ? `<b>${countOn(it, ds)}</b>` : ''}</button>`
+    : `<button class="chk${done ? ' done' : ''}" data-act="check" aria-label="${done ? 'Desmarcar' : 'Concluir'}">${CHECK}</button>`;
+  return `<div class="row${done ? ' done' : ''}${sel ? ' sel' : ''}${opts.cls ? ' ' + opts.cls : ''}" data-id="${it.id}" data-ds="${ds || ''}"${drag ? ' draggable="true"' : ''} style="--cc:${cc(it)}" tabindex="-1">
+    <span class="grip">${ic('grip')}</span>
+    ${chk}
+    ${catIcon(catKey(it), 36, { alert })}
+    <div class="tt"><div class="t"><span class="x">${esc(it.title)}</span>${it.priority === 2 ? ic('flag', 'flag') : ''}</div><div class="m">${rowMeta(it, ds, opts)}</div></div>
+    <div class="acts"><button class="ab" data-act="move" title="Mudar dia">${ic('cal', 's14')}</button><button class="ab" data-act="more" title="Mais">${ic('more', 's14')}</button></div>
+    ${rowRight(it, ds)}
   </div>`;
 }
 
-/* ---------- anel de progresso ---------- */
-function ringSvg(done, total, size = 18) {
-  const r = (size - 3) / 2, c = 2 * Math.PI * r, p = total ? done / total : 0;
-  return `<svg class="ring" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}"><circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="rgba(29,42,34,.1)" stroke-width="2.5"/><circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="#2F8A57" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - p)}" transform="rotate(-90 ${size / 2} ${size / 2})"/></svg>`;
-}
-
 /* ==========================================================
-   SIDEBAR VIVA
+   SIDEBAR VIVA (13a) e recolhida (2b)
    ========================================================== */
 function galhoHtml(done, total) {
   const n = Math.min(total, 10);
@@ -79,487 +123,903 @@ function galhoHtml(done, total) {
     <svg class="br" viewBox="0 -14 236 44"><path d="M4 9 C 60 13, 150 13, 232 7" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round"/><path d="M170 11 c 6 -6 12 -8 18 -8" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>${leaves}</svg>
     <img class="sl" id="sloth" src="${SLOTH}" alt="" style="left:${(hand - 36.2).toFixed(1)}px">
     <span class="zz"><i>z</i><i>z</i></span>
-    <div class="cap">${total ? `${done} de ${total} folha${total === 1 ? '' : 's'}${all ? ' · dia fechado' : ' · sem pressa'}` : 'Nenhuma folha hoje'}</div>
+    <div class="cap">${total ? `<span><b>${done}</b> de ${plural(total, 'folha', 'folhas')}</span><span>${all ? 'dia fechado' : 'sem pressa'}</span>` : '<span>Nenhuma folha hoje</span><span>dia livre</span>'}</div>
   </div>`;
 }
-
+function nextTimed(list, ds) {
+  const now = nowMin();
+  return list.filter(it => it.time && !isDone(it, ds) && (it.end_time ? toMin(it.end_time) : toMin(it.time) + (it.kind === 'event' ? 60 : 0)) > now)
+    .sort((a, b) => a.time.localeCompare(b.time))[0];
+}
+/* com o detalhe aberto a sidebar vira trilho sozinha, para o meio não ficar espremido */
+const autoRail = () => !!(S.openItem && S.view !== 'settings') && !S.sbForceOpen;
+const railOn = () => isDesktop() && (S.sbCollapsed || autoRail());
 function renderSidebar() {
+  const sb = $('sb');
   const t = todayStr();
   const st = dayStats(t);
+  const undated = S.items.filter(it => isUndated(it) && !isDone(it)).length;
+  const pending = st.total - st.done;
+  if (railOn()) {
+    sb.className = 'sb rail';
+    const ri = (v, icon, label, badge) => `<button class="ri${S.view === v ? ' on' : ''}" data-go="${v}" data-tip="${label}" aria-label="${label}">${ic(icon, 's18')}${badge ? `<span class="bd">${badge}</span>` : ''}</button>`;
+    sb.innerHTML = `<img class="logo" src="${SLOTH}" alt="Calenday">
+      <button class="expand" data-act="sb-toggle" data-tip="Expandir sidebar" aria-label="Expandir sidebar">${ic('sidebar', 's18')}</button>
+      ${ri('list', 'list', 'Lista', pending)}${ri('day', 'day', 'Dia')}${ri('week', 'week', 'Semana')}${ri('month', 'month', 'Mês')}${ri('undated', 'inbox', 'Sem data', undated)}${ri('done', 'done', 'Concluídas')}
+      <span class="rsep"></span>
+      ${catList().map(k => `<button class="rcat${S.cat === k ? ' on' : ''}" data-cat="${k}" data-tip="${esc(CATS[k].n)}"><span style="background:${CATS[k].t}"><img src="/icons/categorias/${CATS[k].icon}.png" alt="" width="15" height="15"></span></button>`).join('')}
+      <span class="sp"></span>
+      <button class="ri" data-search data-tip="Ações rápidas · ⌘K">${ic('search', 's18')}</button>
+      <button class="ri${S.view === 'settings' ? ' on' : ''}" data-go="settings" data-tip="Ajustes"><span class="av">${esc(((S.user && S.user.username) || 'V')[0].toUpperCase())}</span></button>`;
+    return;
+  }
+  sb.className = 'sb';
   const now = nowMin();
   const d = new Date();
-  // próximo compromisso com horário
-  const next = st.list.filter(it => it.time && !isDone(it, t) && toMin(it.time) >= now - 5)
-    .sort((a, b) => a.time.localeCompare(b.time))[0];
+  const next = nextTimed(st.list, t);
   const ahead = st.list.filter(it => !isDone(it, t)).reduce((s, it) => s + durationOf(it), 0);
   const segs = st.list.map(it => {
-    const on = it.time && toMin(it.time) <= now && now < (it.end_time ? toMin(it.end_time) : toMin(it.time) + 60);
+    const on = !isDone(it, t) && it.time && toMin(it.time) <= now && now < (it.end_time ? toMin(it.end_time) : toMin(it.time) + 60);
     return `<i class="${isDone(it, t) ? 'ok' : on ? 'pr' : ''}"></i>`;
   }).join('') || '<i></i>';
-
-  // micro visualizações
-  const timed = st.list.filter(it => it.time);
-  const tline = timed.map(it => `<i style="left:${Math.max(0, Math.min(100, (toMin(it.time) - 420) / 960 * 100))}%;background:${catOf(it).c}"></i>`).join('')
-    + `<b style="left:${Math.max(0, Math.min(100, (now - 420) / 960 * 100))}%"></b>`;
+  const h0 = toMin(S.prefs.tlStart), h1 = toMin(S.prefs.tlEnd), span = Math.max(60, h1 - h0);
+  const pos = m => Math.max(0, Math.min(100, (m - h0) / span * 100));
+  const tline = st.list.filter(it => it.time).map(it => {
+    const s = toMin(it.time), e = it.end_time ? toMin(it.end_time) : s + (it.kind === 'event' ? 60 : 20);
+    return `<i style="left:${pos(s).toFixed(1)}%;width:${Math.max(3, pos(e) - pos(s)).toFixed(1)}%;background:${isDone(it, t) ? 'rgba(47,138,87,.5)' : cc(it)}"></i>`;
+  }).join('') + `<b style="left:${pos(now).toFixed(1)}%"></b>`;
   const ws = weekStart(new Date());
   const counts = [...Array(7)].map((_, i) => itemsOn(ymd(addDays(ws, i))).length);
   const mx = Math.max(1, ...counts);
-  const spark = counts.map((c, i) => `<i class="${ymd(addDays(ws, i)) === t ? 'td' : ''}" style="height:${3 + c / mx * 11}px"></i>`).join('');
+  const spark = counts.map((c, i) => `<i class="${ymd(addDays(ws, i)) === t ? 'td' : ''}" style="height:${c ? Math.round(2 + c / mx * 12) : 2}px"></i>`).join('');
   let mdots = '';
-  for (let i = 0; i < 28; i++) {
-    const ds = ymd(addDays(ws, i));
-    const c = itemsOn(ds).length;
-    mdots += `<i class="${ds === t ? 'td' : ''}" style="opacity:${c ? Math.min(1, .3 + c * .15) : .15}"></i>`;
+  const first = new Date(d.getFullYear(), d.getMonth(), 1);
+  for (let i = 0; i < d.getDate() + 4 && i < 35; i++) {
+    const ds = ymd(addDays(first, i));
+    if (parse(ds).getMonth() !== d.getMonth()) break;
+    if (ds === t) { mdots += '<i class="n"></i>'; continue; }
+    if (ds > t) { mdots += '<i></i>'; continue; }
+    const s2 = dayStats(ds);
+    mdots += `<i class="${s2.total && s2.done === s2.total ? 'b' : s2.done ? 'a' : ''}"></i>`;
   }
   const { days } = streak();
-  const strk = [...Array(7)].map((_, i) => `<i class="${days.has(shift(t, i - 6)) ? 'on' : ''}"></i>`).join('');
-  const undated = S.items.filter(it => isUndated(it) && !isDone(it)).length;
-  const pending = st.total - st.done;
-
-  const nav = (v, icon, label, extra) => `<button class="nav${S.view === v ? ' on' : ''}" data-go="${v}">${ic(icon)}<span class="nl">${label}</span>${extra || ''}</button>`;
-
-  const cats = Object.entries(CATS).map(([k, c]) => {
+  const strk = [...Array(7)].map((_, i) => `<i class="${days.has(shift(t, i - 6)) ? '' : 'o'}"></i>`).join('');
+  const nav = (v, icon, label, extra) => `<button class="nav${S.view === v ? ' on' : ''}" data-go="${v}"><span class="l">${ic(icon)}${label}</span>${extra || ''}</button>`;
+  const cats = catList().map(k => {
+    const c = CATS[k];
     const list = st.list.filter(it => catKey(it) === k);
     const dn = list.filter(it => isDone(it, t)).length;
-    const pct = list.length ? dn / list.length * 100 : 0;
-    const allCount = S.items.filter(it => catKey(it) === k && !isDone(it, t)).length;
-    return `<button class="nav cat${S.cat === k ? ' on' : ''}" data-cat="${k}">
-      <span class="cat-mini" style="background:${c.t}"><img src="/icons/categorias/${k}.png" alt=""></span><span class="nl">${c.n}</span>
-      <span class="rg">${list.length ? `${dn}/${list.length}` : (allCount || '')}</span>
-      ${list.length ? `<i class="donut" style="background:conic-gradient(${c.c} ${pct}%, ${c.t} 0)"></i>` : ''}
-    </button>`;
+    const pct = list.length ? Math.round(dn / list.length * 100) : 0;
+    const onlyEvent = list.length === 1 && list[0].kind === 'event' && list[0].time && !dn;
+    const label = !list.length ? 'livre' : onlyEvent ? list[0].time : `${dn}/${list.length}`;
+    return `<button class="cat${S.cat === k ? ' on' : ''}" data-cat="${k}"><span class="l"><span class="cs" style="background:${c.t}"><img src="/icons/categorias/${c.icon}.png" width="17" height="17" alt=""></span>${esc(c.n)}</span>
+      <span class="rg${list.length ? '' : ' free'}">${label}${list.length ? `<span class="donut" style="background:conic-gradient(${c.c} 0 ${pct}%,rgba(29,42,34,.1) 0)"></span>` : ''}</span></button>`;
   }).join('');
-
   const name = (S.user && S.user.username) || 'Você';
-  $('sb').innerHTML = `
-    <div class="ws"><img src="${SLOTH}" alt="" width="34"><b>Calenday</b></div>
-    <div class="nowc" data-go="day" data-day="${t}">
-      <div class="t1"><b>${pad(d.getHours())}:${pad(d.getMinutes())}</b><span>${DOW_LONG[d.getDay()]}, ${d.getDate()} ${MON[d.getMonth()]}</span></div>
-      <div class="nx">${next
-        ? `<i class="pulse" style="background:${catOf(next).c}"></i><span class="nt-t">${esc(next.title)}</span><em>${toMin(next.time) - now <= 0 ? 'agora' : fmtIn(toMin(next.time) - now)}</em>`
-        : `<i class="pulse idle"></i><span class="nt-t muted">Nada marcado pela frente</span>`}</div>
-      <div class="segs">${segs}</div>
-      <div class="t3">${st.total ? `${st.done} de ${st.total}` : 'Dia livre'}${ahead ? ` · ~${fmtDur(ahead)} pela frente` : ''}</div>
-    </div>
-    ${nav('list', 'list', 'Lista', `<span class="ct">${pending || ''}</span>`)}
+  const nextIn = next ? (toMin(next.time) - now <= 0 ? 'agora' : fmtIn(toMin(next.time) - now)) : '';
+  sb.innerHTML = `
+    <div class="ws"><div class="b"><img class="logo" src="${SLOTH}" alt="">Calenday</div><button class="collapse" data-act="sb-toggle" title="Recolher sidebar" aria-label="Recolher sidebar">${ic('sidebar')}</button></div>
+    <button class="nowc" data-go="day" data-day="${t}">
+      <div class="t1"><b>${hhmm(d)}</b><small>${dayMid(t)}</small></div>
+      ${next ? `<div class="nx"><span class="pulse" style="background:${cc(next)};box-shadow:0 0 0 3px ${tint(cc(next), .25)}"></span><span>${esc(next.title)}</span><em style="color:${cc(next)}">${hasTimeDue(next) ? `até ${next.time}` : nextIn}</em></div>`
+        : `<div class="nx idle"><span class="pulse idle"></span><span>Nada marcado pela frente</span></div>`}
+      <div class="segs" title="Tarefas de hoje">${segs}</div>
+      <div class="t3"><span>${st.total ? `${st.done} de ${st.total}` : 'Dia livre'}</span><span>${ahead ? `~${fmtDur(ahead)} pela frente` : st.total && st.done === st.total ? 'tudo feito' : ''}</span></div>
+    </button>
+    ${nav('list', 'list', 'Lista', `<span class="c">${pending || ''}</span>`)}
     ${nav('day', 'day', 'Dia', `<span class="tline">${tline}</span>`)}
     ${nav('week', 'week', 'Semana', `<span class="spark">${spark}</span>`)}
     ${nav('month', 'month', 'Mês', `<span class="mdots">${mdots}</span>`)}
-    ${nav('undated', 'inbox', 'Sem data', `<span class="ct">${undated || ''}</span>`)}
-    ${nav('done', 'done', 'Concluídas', `<span class="strk">${strk}</span>`)}
-    <div class="sbh">Categorias <span>hoje</span></div>
+    ${nav('undated', 'inbox', 'Sem data', `<span class="c">${undated || ''}</span>`)}
+    ${nav('done', 'done', 'Concluídas', `<span class="viz"><span class="strk" title="Sequência">${strk}</span></span>`)}
+    <div class="sbh"><span>Categorias · hoje</span><button data-act="new-cat" title="Nova categoria" aria-label="Nova categoria">${ic('plus', 's14')}</button></div>
     ${cats}
     <div class="sp"></div>
     ${galhoHtml(st.done, st.total)}
-    <button class="cmd" data-search>${ic('search')}<span>Ações rápidas</span><kbd>⌘K</kbd></button>
-    <button class="me${S.view === 'settings' ? ' on' : ''}" data-go="settings"><span class="av">${esc(name[0].toUpperCase())}</span><span>${esc(name)}</span>${ic('gear')}</button>`;
+    <button class="cmd" data-search><span>Ações rápidas</span><span class="k"><kbd>⌘</kbd><kbd>K</kbd></span></button>
+    <button class="me${S.view === 'settings' ? ' on' : ''}" data-go="settings"><span class="l"><span class="av">${esc(name[0].toUpperCase())}</span>${esc(name)}</span>${ic('gear')}</button>`;
 }
 
 /* ==========================================================
-   CABEÇALHO DAS TELAS
+   PEÇAS COMUNS
    ========================================================== */
-function viewHead(title, sub, right = '') {
-  return `<header class="vh">
-    <div class="vh-l"><h1>${title}</h1>${sub ? `<div class="vh-sub">${sub}</div>` : ''}</div>
-    <div class="vh-r">${right}<button class="search-btn" data-search>${ic('search')}<span>Buscar</span><kbd>/</kbd></button><button class="btn btn-dark new-btn" data-new>${ic('plus')}<span>Nova tarefa</span><kbd>N</kbd></button></div>
-  </header>`;
-}
-const navArrows = (prev, next, todayLabel = 'Hoje') => `<div class="arrows"><button class="sq" data-nav="${prev}">${ic('left')}</button><button class="sq" data-nav="${next}">${ic('right')}</button><button class="pill-btn" data-nav="today">${todayLabel}</button></div>`;
+const draftBadge = () => store('draft') && store('draft').title ? '<span class="draftdot">1</span>' : '';
+const primaryBtn = (day) => `<button class="primary" data-new${day ? ` data-day="${day}"` : ''}>${ic('plus')}Nova tarefa<kbd>N</kbd>${draftBadge()}</button>`;
+const searchBox = (ph = 'Buscar', key = '/') => `<button class="search" data-search><span>${ic('search', 's14')}${ph}</span><kbd>${key}</kbd></button>`;
+const seg = (items, cur, attr) => `<div class="seg">${items.map(([k, label, n]) => `<button class="${cur === k ? 'on' : ''}" data-${attr}="${k}">${label}${n != null ? `<em>${n}</em>` : ''}</button>`).join('')}</div>`;
+const catTool = () => `<button class="${S.cat ? 'on' : ''}" data-act="cat-filter">${ic('tag', 's14')}${S.cat ? `<b>${esc(CATS[S.cat].n)}</b>` : 'Categoria'}</button>`;
+const applyCat = list => S.cat ? list.filter(it => catKey(it) === S.cat) : list;
 
 function pushCard() {
-  if (S.pushOn || store('pushDismiss') === todayStr() || !('PushManager' in window)) return '';
+  if (S.pushOn || !['all', 'push'].includes(notifyWhere())) return '';
+  if (store('pushDismiss') || !('PushManager' in window)) return '';
   if (typeof Notification !== 'undefined' && Notification.permission === 'denied') return '';
-  return `<div class="push-card">${ic('bell')}<div><b>Avisos neste aparelho</b><small>Lembretes chegam na hora certa, mesmo com o app fechado.</small></div><button class="btn btn-dark btn-sm" data-act="push">Ativar</button><button class="sq" data-act="push-x" aria-label="Agora não">${ic('x')}</button></div>`;
+  return `<div class="push-card"><span class="pi2">${ic('bell')}</span><div class="tx"><b>Avisos neste aparelho</b><small>Aviso na hora certa, mesmo com o app fechado.</small></div><button class="btn dark" data-act="push">Ativar</button><button class="ib2" data-act="push-x" aria-label="Agora não">${ic('x', 's14')}</button></div>`;
 }
 
 /* ==========================================================
-   LISTA
+   LISTA (13a / 1k / 11a)
    ========================================================== */
-function applyFilter(list) {
-  let out = list;
-  if (S.cat) out = out.filter(it => catKey(it) === S.cat);
+function listFilter(list) {
+  let out = applyCat(list);
   if (S.filter === 'prio') out = out.filter(it => it.priority === 2);
-  if (S.filter === 'time') out = out.filter(it => it.time);
+  if (S.filter === 'due') out = out.filter(hasDue);
   if (S.filter === 'repeat') out = out.filter(isRepeating);
   return out;
 }
-
-function stripHtml(selected) {
+function stripHtml() {
   const t = todayStr();
   let h = '';
   for (let i = 0; i < 14; i++) {
     const ds = shift(t, i);
     const d = parse(ds);
-    const list = itemsOn(ds, { withRolled: i === 0 });
-    const bars = list.slice(0, 6).map(it => `<i style="background:${catOf(it).c};opacity:${isDone(it, ds) ? .35 : 1}"></i>`).join('');
-    const prazos = list.filter(it => it.kind === 'task' && it.time).length;
+    const list = applyCat(itemsOn(ds, { withRolled: i === 0 }));
+    const bars = list.slice(0, 6).map(it => `<i class="${isDone(it, ds) ? 'dn' : ''}" style="background:${cc(it)}"></i>`).join('');
+    const evs = list.filter(it => it.kind === 'event' && it.time).length;
+    const pzs = list.filter(it => hasDue(it) && (hasTimeDue(it) || it.end_date === ds)).length;
     const wk = d.getDay() === 0 || d.getDay() === 6;
-    h += `<button class="sd${i === 0 ? ' td' : ''}${ds === selected ? ' on' : ''}${wk ? ' wk' : ''}" data-strip="${ds}" title="${dayShort(ds)} · ${list.length} tarefa${list.length === 1 ? '' : 's'}">
-      <span class="bars">${bars || '<i class="none"></i>'}</span>
-      <span class="dw">${i === 0 ? 'hoje' : DOW[d.getDay()]}</span><b>${d.getDate()}</b>
-      <span class="pz">${prazos ? '•'.repeat(Math.min(prazos, 3)) : ''}</span>
+    h += `<button class="sday${i === 0 ? ' today' : ''}${wk ? ' off' : ''}" data-strip="${ds}" data-drop="${ds}">
+      <span class="tip">${dayShort(ds)} <em>${list.length ? tarefas(list.length) : 'livre'}</em></span>
+      <span class="bar">${bars || '<i class="ghost"></i>'}</span>
+      <span class="dl"><small>${i === 0 ? 'hoje' : DOW[d.getDay()]}</small><b>${d.getDate()}</b></span>
+      <span class="pins">${evs ? '<i class="ev"></i>' : ''}${pzs ? '<i class="pz"></i>' : ''}</span>
     </button>`;
   }
-  return `<div class="strip">${h}</div>`;
+  return `<section class="strip"><div class="days">${h}</div></section>`;
 }
-
+function addRow(ds, label) {
+  return `<div class="add" data-quick="${ds}"><span class="plus">${ic('plus', 's14')}</span><span class="ph"><input placeholder="${label}" data-quick-in="${ds}" aria-label="${label}" maxlength="200"></span><span class="hint"><span><kbd>#</kbd>categoria</span><span><kbd>!</kbd>principal</span><span><kbd>@</kbd>dia ou hora</span></span></div>`;
+}
+function collHtml(key, label, sub, list) {
+  const timed = list.find(it => it.time && it.kind === 'event');
+  const summary = [timed ? `${esc(timed.title)} ${timed.time}` : '', tarefas(list.length)].filter(Boolean).join(' · ');
+  const dots = [...new Set(list.map(cc))].slice(0, 4).map(c => `<i style="background:${c}"></i>`).join('');
+  return `<button class="coll" data-toggle="${key}"><span class="l">${ic('right', 'chev s14')}${label}<small>${sub}</small></span><span class="r"><span>${summary}</span><span class="dots">${dots}</span></span></button>`;
+}
 function renderList(root) {
   const t = todayStr();
   const st = dayStats(t);
-  const todayAll = applyFilter(st.list);
-  const pend = todayAll.filter(it => !isDone(it, t)).sort(sortByTime);
-  const feitas = todayAll.filter(it => isDone(it, t));
-
-  const allCount = S.items.filter(it => !isUndated(it)).length;
-  const fl = (k, label, n) => `<button class="${S.filter === k ? 'on' : ''}" data-filter="${k}">${label}${n != null ? ` <span>${n}</span>` : ''}</button>`;
-  const upcoming = [];
-  for (let i = 0; i < 14; i++) upcoming.push(...itemsOn(shift(t, i), { withRolled: i === 0 }));
-  const uniq = [...new Map(upcoming.map(it => [it.id, it])).values()];
-
-  let h = viewHead(`Lista`, `${ringSvg(st.done, st.total)}<span>${st.done} de ${st.total} hoje</span>`);
-  h += stripHtml(null);
-  h += `<div class="filters"><div class="seg">${fl('all', 'Todas', uniq.length)}${fl('prio', 'Principais', uniq.filter(i => i.priority === 2).length)}${fl('time', 'Com horário', uniq.filter(i => i.time).length)}${fl('repeat', 'Repetem', uniq.filter(isRepeating).length)}</div>
-    <span class="grow"></span>${S.cat ? `<button class="chip-x" data-cat="${S.cat}">${CATS[S.cat].n} ${ic('x', 'xs')}</button>` : ''}</div>`;
+  const today = listFilter(st.list);
+  const pend = today.filter(it => !isDone(it, t)).sort(sorter());
+  const feitas = today.filter(it => isDone(it, t));
+  const seen = new Map();
+  for (let i = 0; i < 14; i++) for (const it of applyCat(itemsOn(shift(t, i), { withRolled: i === 0 }))) seen.set(it.id, it);
+  const all = [...seen.values()];
+  const next = pend.find(it => it.kind === 'event' && it.time && toMin(it.time) > nowMin());
+  const orderLabel = { mine: 'minha', time: 'horário', cat: 'categoria' }[S.order];
+  let h = `<header class="top"><div class="l"><h1>Lista</h1><span class="hsum">${ringSvg(st.done, st.total)}${st.done} de ${st.total} hoje</span></div>
+    <div class="r">${searchBox()}${primaryBtn()}</div></header>`;
+  h += stripHtml();
+  h += `<div class="fr">${seg([['all', 'Todas', all.length], ['prio', 'Principais', all.filter(i => i.priority === 2).length], ['due', 'Com prazo', all.filter(hasDue).length], ['repeat', 'Repetem', all.filter(isRepeating).length]], S.filter, 'filter')}
+    <div class="tools">${catTool()}<button data-act="order">${ic('sort', 's14')}Ordem: <b>${orderLabel}</b></button></div></div>`;
+  h += '<div class="scroll" id="list-scroll">';
   h += pushCard();
-
-  // Hoje
-  const next = pend.find(it => it.time && it.kind === 'event' && toMin(it.time) > nowMin());
-  h += `<section class="grp open">
-    <div class="gh"><b>Hoje</b><span>${dayLong(t).replace(/^\w+, /, m => m)}</span><span class="n">${pend.length || ''}</span><span class="grow"></span>${next ? `<span class="next-pill"><i></i>${esc(next.title)} <em>${fmtIn(toMin(next.time) - nowMin())}</em></span>` : ''}</div>
-    <div class="rows" data-day="${t}">${pend.map(it => rowHtml(it, t)).join('')}</div>
-    ${!pend.length ? (st.total ? '' : emptyDay()) : ''}
-    <button class="add-row" data-new data-day="${t}">${ic('plus')}<span>Adicionar em Hoje…</span></button>
-    ${feitas.length ? `<div class="sub-grp${S.expanded.has('feitas') ? ' open' : ''}">
-      <button class="gh sm" data-toggle="feitas">${ic('right', 'chev')}<b>Feitas hoje</b><span class="n">${feitas.length}</span></button>
-      <div class="rows">${feitas.map(it => rowHtml(it, t)).join('')}</div></div>` : ''}
-  </section>`;
-
-  // próximos dias, recolhidos com resumo
+  h += `<div class="gh"><span class="l">Hoje<small>${dayMid(t)}</small><span class="n">${pend.length || ''}</span></span>${next ? `<span class="nextp" style="background:${catOf(next).t}"><span class="pulse" style="background:${cc(next)};box-shadow:0 0 0 3px ${tint(cc(next), .25)}"></span>${esc(next.title)}<b style="color:${cc(next)}">${fmtIn(toMin(next.time) - nowMin())}</b></span>` : ''}</div>`;
+  if (!st.total && !S.cat && S.filter === 'all') {
+    h += `<div class="empty"><span class="ring">${ic('check')}</span><b>Hoje está livre</b><p>Nada marcado. Puxe algo de Sem data ou só aproveite.</p></div>`;
+  } else if (!pend.length && feitas.length && !S.cat && S.filter === 'all') {
+    h += `<div class="empty"><span class="ring">${ic('check')}</span><b>Tudo feito por hoje</b><p>${plural(feitas.length, 'tarefa concluída', 'tarefas concluídas')}. A preguiça agradece.</p></div>`;
+  } else {
+    h += `<div class="rows" data-day="${t}">${pend.map(it => rowHtml(it, t)).join('')}</div>`;
+  }
+  h += addRow(t, 'Adicionar em Hoje…');
+  if (feitas.length) {
+    const open = S.expanded.has('feitas');
+    h += `<button class="coll${open ? ' open' : ''}" data-toggle="feitas"><span class="l">${ic('right', 'chev s14')}Feitas hoje<small>${feitas.length}</small></span><span class="r">${open ? '' : esc(feitas.slice(0, 3).map(i => i.title).join(', '))}</span></button>`;
+    if (open) h += feitas.map(it => rowHtml(it, t)).join('');
+  }
   for (let i = 1; i < 14; i++) {
     const ds = shift(t, i);
-    const list = applyFilter(itemsOn(ds)).sort(sortByTime);
+    const list = listFilter(itemsOn(ds)).sort(sorter());
     if (!list.length) continue;
-    const open = S.expanded.has(ds) || (i === 1 && !S.expanded.has('x' + ds) && pend.length === 0);
-    const timedFirst = list.find(it => it.time);
-    const summary = [timedFirst ? `${esc(timedFirst.title)} ${timedFirst.time}` : '', `${list.length} tarefa${list.length === 1 ? '' : 's'}`].filter(Boolean).join(' · ');
-    const dots = [...new Set(list.map(it => catOf(it).c))].slice(0, 4).map(c => `<i style="background:${c}"></i>`).join('');
-    h += `<section class="grp${open ? ' open' : ''}">
-      <button class="gh" data-toggle="${ds}">${ic('right', 'chev')}<b>${dayName(ds)}</b><span>${dayShort(ds).replace(/^\S+ /, '')}</span><span class="grow"></span><span class="sum">${summary}</span><span class="cdots">${dots}</span></button>
-      <div class="rows" data-day="${ds}">${list.map(it => rowHtml(it, ds)).join('')}</div>
-    </section>`;
+    const open = i === 1 ? !S.expanded.has('x' + ds) : S.expanded.has(ds);
+    if (open) {
+      h += `<div class="gh"><span class="l">${i === 1 ? 'Amanhã' : cap(DOW_LONG[parse(ds).getDay()])}<small>${dayMid(ds)}</small><span class="n">${list.length}</span></span><button class="ib2" data-toggle="${ds}" aria-label="Recolher">${ic('up', 's14')}</button></div>`;
+      h += `<div class="rows" data-day="${ds}">${list.map(it => rowHtml(it, ds)).join('')}</div>`;
+      h += addRow(ds, `Adicionar em ${dayName(ds)}…`);
+    } else {
+      h += collHtml(ds, dayName(ds), dayMid(ds), list);
+    }
   }
-  root.innerHTML = `<div class="view list-view">${h}</div>`;
+  h += '</div>';
+  root.innerHTML = h;
 }
-
-function emptyDay() {
-  return `<div class="empty-day"><img src="${SLOTH}" alt="" width="84"><b>Dia livre</b><span>Nada marcado para hoje.</span></div>`;
+/* painel "Sobrou tempo hoje" (11a) */
+function listPanelHtml() {
+  const t = todayStr();
+  const st = dayStats(t);
+  if (st.total - st.done > 0) return '';
+  const cand = S.items.filter(it => isUndated(it) && !isDone(it)).sort((a, b) => (durationOf(a) || 99) - (durationOf(b) || 99)).slice(0, 6);
+  if (!cand.length) return '';
+  return `<div class="panel" style="background:var(--surface)"><div class="sug"><h3>Sobrou tempo hoje</h3><p>Coisas de Sem data que cabem no dia.</p>
+    ${cand.map(it => `<div class="sr" data-id="${it.id}" data-ds="">${catIcon(catKey(it), 32)}<div class="tx"><b>${esc(it.title)}</b><small>${[catKey(it) ? catOf(it).n : '', durationOf(it) ? `~${fmtDur(durationOf(it))}` : 'sem tempo', HORIZON[horizonOf(it)].toLowerCase()].filter(Boolean).join(' · ')}</small></div><button class="pull" data-act="today">${ic('arrow', 's12')}Para hoje</button></div>`).join('')}
+  </div></div>`;
 }
 
 /* ==========================================================
-   DIA (régua de horas)
+   DIA (7a)
    ========================================================== */
-function assignLanes(blocks) {
+function blocksOf(list) {
+  return list.filter(it => it.time && (it.kind === 'event' || it.end_time))
+    .map(it => ({ it, s: toMin(it.time), e: it.end_time ? toMin(it.end_time) : toMin(it.time) + 60 }))
+    .sort((a, b) => a.s - b.s);
+}
+function timelineHtml(ds, list) {
+  const h0 = Math.floor(toMin(S.prefs.tlStart) / 60), h1 = Math.ceil(toMin(S.prefs.tlEnd) / 60);
+  const m0 = h0 * 60, span = Math.max(60, (h1 - h0) * 60);
+  const pct = m => Math.max(0, Math.min(100, (m - m0) / span * 100));
+  let h = '';
+  const stepH = span > 12 * 60 ? 2 : 1;
+  for (let hr = h0; hr <= h1; hr += stepH) h += `<span class="hr" style="left:${pct(hr * 60)}%">${pad(hr % 24)}</span><span class="vl" style="left:${pct(hr * 60)}%"></span>`;
+  const blocks = blocksOf(list);
   const lanes = [];
-  for (const b of blocks.sort((a, b) => a.s - b.s)) {
+  for (const b of blocks) {
     let l = lanes.findIndex(end => end <= b.s);
     if (l < 0) { l = lanes.length; lanes.push(0); }
     lanes[l] = b.e; b.lane = l;
   }
-  return Math.max(1, lanes.length);
-}
-
-function timelineHtml(ds, vertical) {
-  const list = itemsOn(ds, { withRolled: ds === todayStr() });
-  const timed = list.filter(it => it.time && !(it.kind === 'task' && !it.end_time && !it.duration));
-  const flags = list.filter(it => it.time && it.kind === 'task' && !it.end_time && !it.duration);
-  const blocks = timed.map(it => {
-    const s = toMin(it.time);
-    const e = it.end_time ? toMin(it.end_time) : s + (it.duration || 60);
-    return { it, s, e: Math.max(e, s + 15) };
-  });
+  const nL = Math.max(1, Math.min(2, lanes.length));
+  for (const b of blocks) {
+    const it = b.it, c = catOf(it), done = isDone(it, ds);
+    const lane = Math.min(b.lane, 1);
+    const top = 48 + lane * (60 / nL), hgt = 60 / nL - (nL > 1 ? 2 : 0);
+    h += `<button class="ev${done ? ' done' : ''}" data-open="${it.id}" data-ds="${ds}" style="left:${pct(b.s)}%;width:calc(${Math.max(1.5, pct(b.e) - pct(b.s))}% - 3px);top:${top}px;height:${hgt}px;background:${c.t};--cc:${c.c}" title="${esc(it.title)}"><b>${esc(it.title)}</b>${nL === 1 ? `<small style="color:${c.c}">${it.time}${it.end_time ? ` – ${it.end_time}` : ''}</small>` : ''}</button>`;
+  }
   const isToday = ds === todayStr();
-  let h0 = 7, h1 = 23;
-  for (const b of blocks) { h0 = Math.min(h0, Math.floor(b.s / 60)); h1 = Math.max(h1, Math.ceil(b.e / 60)); }
-  for (const f of flags) { h0 = Math.min(h0, Math.floor(toMin(f.time) / 60)); }
-  if (isToday) { h0 = Math.min(h0, Math.floor(nowMin() / 60)); h1 = Math.max(h1, Math.ceil(nowMin() / 60)); }
-  h1 = Math.min(24, h1);
-  const span = (h1 - h0) * 60;
-  const pos = m => ((m - h0 * 60) / span * 100).toFixed(3) + '%';
-  const lanes = assignLanes(blocks);
-
-  let hours = '';
-  for (let h = h0; h <= h1; h++) hours += `<span class="hr" style="${vertical ? 'top' : 'left'}:${pos(h * 60)}"><em>${pad(h % 24)}</em></span>`;
-
-  // lacunas livres a partir de agora (ou do começo do dia)
-  let gaps = '';
-  const from = isToday ? Math.max(nowMin(), h0 * 60) : h0 * 60;
-  const busy = blocks.map(b => [b.s, b.e]).sort((a, b) => a[0] - b[0]);
-  let cur = from;
-  const pushGap = (a, b) => {
-    if (b - a >= 60) gaps += `<div class="gap" style="${vertical ? `top:${pos(a)};height:calc(${pos(b)} - ${pos(a)})` : `left:${pos(a)};width:calc(${pos(b)} - ${pos(a)})`}"><span>livre · ${fmtDur(b - a)}</span></div>`;
-  };
-  for (const [s, e] of busy) { if (e <= cur) continue; if (s > cur) pushGap(cur, s); cur = Math.max(cur, e); }
-  pushGap(cur, h1 * 60);
-
-  const laneSize = 100 / lanes;
-  const blk = blocks.map(b => {
-    const c = catOf(b.it);
-    const done = isDone(b.it, ds);
-    const geo = vertical
-      ? `top:${pos(b.s)};height:calc(${pos(b.e)} - ${pos(b.s)});left:calc(${b.lane * laneSize}% + 2px);width:calc(${laneSize}% - 4px)`
-      : `left:${pos(b.s)};width:calc(${pos(b.e)} - ${pos(b.s)});top:calc(${b.lane * laneSize}% + 3px);height:calc(${laneSize}% - 6px)`;
-    return `<div class="blk${done ? ' done' : ''}" data-id="${b.it.id}" data-ds="${ds}" style="${geo};--c:${c.c};--t:${c.t}"><b>${esc(b.it.title)}</b><span>${b.it.time}${b.it.end_time ? ' – ' + b.it.end_time : ''}${done ? ' · feito' : ''}</span></div>`;
-  }).join('');
-  // bandeiras de prazo em até 2 linhas para não se sobreporem
-  const rowsEnd = [-1e9, -1e9];
-  const flg = flags.sort((a, b) => a.time.localeCompare(b.time)).map(it => {
-    const p = (toMin(it.time) - h0 * 60) / span * 100;
-    const w = (String(it.title).length + 10) * .62 + 4;
-    let row = 0;
-    if (!vertical) { row = rowsEnd[0] <= p ? 0 : rowsEnd[1] <= p ? 1 : 0; rowsEnd[row] = p + w; }
-    const flip = !vertical && p + w > 100;
-    return `<div class="flagm${isDone(it, ds) ? ' done' : ''}${flip ? ' flip' : ''}" data-id="${it.id}" data-ds="${ds}" style="${vertical ? 'top' : 'left'}:${pos(toMin(it.time))};${vertical ? '' : `top:${2 + row * 26}px;`}--c:${catOf(it).c}">${ic('flag', 'xs')}<span>${esc(it.title)} · até ${it.time}</span></div>`;
-  }).join('');
-  const nowM = isToday ? `<div class="now" style="${vertical ? 'top' : 'left'}:${pos(nowMin())}"><em>${fromMin(nowMin())}</em></div>` : '';
-
-  return `<div class="tl ${vertical ? 'tl-v' : 'tl-h'}" data-tl="${ds}" data-h0="${h0}" data-h1="${h1}">
-    <div class="tl-hours">${hours}</div>
-    <div class="tl-track">${gaps}${blk}</div>
-    <div class="tl-flags">${flg}</div>
-    ${nowM}
-  </div>`;
+  let cur = Math.max(m0, isToday ? nowMin() : m0);
+  const gaps = [];
+  for (const b of blocks) { if (b.s - cur >= 120) gaps.push([cur, b.s]); cur = Math.max(cur, b.e); }
+  if (m0 + span - cur >= 120) gaps.push([cur, m0 + span]);
+  gaps.sort((a, b) => (b[1] - b[0]) - (a[1] - a[0])).slice(0, 2).forEach(([a, b]) => {
+    h += `<span class="free" style="left:${pct(a) + .4}%;width:calc(${pct(b) - pct(a)}% - 6px)">livre · ${fmtDur(b - a)}</span>`;
+  });
+  let lane2 = '';
+  for (const it of list.filter(perDay)) {
+    const n = perDay(it), got = countOn(it, ds), step = span / n;
+    for (let i = 0; i < n; i++) lane2 += `<span class="drop${i < got ? ' ok' : ''}" data-act="drop-inc" data-id="${it.id}" data-ds="${ds}" style="left:${pct(m0 + step * (i + .5))}%" title="${esc(it.title)} · ${i + 1} de ${n}">${i < got ? CHECK : ''}</span>`;
+  }
+  for (const it of list.filter(x => hasTimeDue(x) && !perDay(x))) {
+    const c = catOf(it);
+    lane2 += `<button class="flag${isDone(it, ds) ? ' done' : ''}" data-open="${it.id}" data-ds="${ds}" style="left:${pct(toMin(it.time))}%;background:${c.t};color:${c.c}">${ic('flag', 's12')}${esc(it.title)} · até ${it.time}</button>`;
+  }
+  h += `<div class="lane2">${lane2}</div>`;
+  if (isToday && nowMin() >= m0 && nowMin() <= m0 + span) h += `<span class="now" style="left:${pct(nowMin())}%"><span>${hhmm(new Date())}</span></span>`;
+  return `<div class="tl" data-tl="${ds}" data-m0="${m0}" data-span="${span}"><div class="in">${h}</div></div>`;
 }
-
 function renderDay(root) {
   const ds = S.day;
   const t = todayStr();
+  const isToday = ds === t;
   const st = dayStats(ds);
-  const list = applyFilter(st.list);
-  const untimed = list.filter(it => !it.time && !isDone(it, ds));
+  const list = applyCat(st.list);
+  const blocks = blocksOf(list);
+  const blockIds = new Set(blocks.map(b => b.it.id));
+  const untimed = list.filter(it => !blockIds.has(it.id));
+  const pend = untimed.filter(it => !isDone(it, ds)).sort(sorter());
   const feitas = list.filter(it => isDone(it, ds));
-  const prazos = list.filter(it => it.kind === 'task' && it.time).length;
-  const timedN = list.filter(it => it.time).length;
-  const title = ds === t ? 'Hoje' : dayName(ds);
-
-  // cabe no dia?
-  const fixed = list.filter(it => it.time && it.end_time && !isDone(it, ds)).reduce((s, it) => s + toMin(it.end_time) - toMin(it.time), 0);
-  const tasks = list.filter(it => !(it.time && it.end_time) && !isDone(it, ds)).reduce((s, it) => s + (it.duration || 0), 0);
-  const startM = ds === t ? Math.max(nowMin(), 7 * 60) : 8 * 60;
-  const free = Math.max(0, 23 * 60 - startM);
-  const left = Math.max(0, free - fixed - tasks);
-  const pf = free ? Math.min(100, fixed / free * 100) : 0, pt = free ? Math.min(100 - pf, tasks / free * 100) : 0;
-  const nextEv = list.filter(it => it.time && !isDone(it, ds) && (ds !== t || toMin(it.time) > nowMin())).sort((a, b) => a.time.localeCompare(b.time))[0];
-  const tomorrow = itemsOn(shift(ds, 1)).sort(sortByTime);
-
-  let h = viewHead(`${title} <span class="h-sub">${dayLong(ds)}</span>`,
-    `<b>${st.done} de ${st.total}</b> feitas ${prazos ? `<i class="dot">·</i>${ic('flag', 'xs')} ${prazos} prazo${prazos === 1 ? '' : 's'}` : ''} ${timedN ? `<i class="dot">·</i>${timedN} com horário` : ''}`,
-    `${navArrows('day-prev', 'day-next')}<div class="seg sm"><button class="on">Dia</button><button data-go="week">Semana</button></div>`);
-  h += `<div class="tl-wrap">${timelineHtml(ds, !isDesktop())}</div>`;
-  h += `<div class="day-cols"><div>
-    <section class="grp open"><div class="gh"><b>Sem hora marcada</b><span class="n">${untimed.length || ''}</span></div>
-      <div class="rows" data-day="${ds}">${untimed.map(it => rowHtml(it, ds)).join('')}</div>
-      <button class="add-row" data-new data-day="${ds}">${ic('plus')}<span>Adicionar em ${title}…</span></button>
-    </section>
-    ${feitas.length ? `<section class="grp${S.expanded.has('dfeitas') ? ' open' : ''}"><button class="gh sm" data-toggle="dfeitas">${ic('right', 'chev')}<b>Feitas</b><span class="n">${feitas.length}</span></button><div class="rows">${feitas.map(it => rowHtml(it, ds)).join('')}</div></section>` : ''}
-  </div>
-  <aside class="day-side">
-    <div class="ds-card"><h4>Cabe no dia?</h4>
-      <div class="fitbar"><i style="width:${pf}%;background:#1D2A22"></i><i style="width:${pt}%;background:#2F8A57"></i></div>
-      <div class="fit-leg"><span><i style="background:#1D2A22"></i>Horários ${fmtDur(fixed) || '0'}</span><span><i style="background:#2F8A57"></i>Tarefas ~${fmtDur(tasks) || '0'}</span><span class="grow"></span><span>sobra ${fmtDur(left) || '0'}</span></div>
-    </div>
-    ${nextEv ? `<div class="ds-card"><h4>A seguir</h4><div class="next-card" data-open="${nextEv.id}" data-ds="${ds}">${catIcon(catKey(nextEv), 32)}<div><b>${esc(nextEv.title)}</b><small>${nextEv.time}${nextEv.end_time ? ' – ' + nextEv.end_time : ''}</small></div>${ds === t ? `<em>${fmtIn(toMin(nextEv.time) - nowMin())}</em>` : ''}</div></div>` : ''}
-    <div class="ds-card"><h4>${dayName(shift(ds, 1))}</h4>
-      ${tomorrow.length ? tomorrow.slice(0, 5).map(it => `<button class="mini-row" data-open="${it.id}" data-ds="${shift(ds, 1)}"><i style="background:${catOf(it).c}"></i><span>${esc(it.title)}</span><em>${it.time || (durationOf(it) ? '~' + fmtDur(durationOf(it)) : '')}</em></button>`).join('') : '<p class="muted">Nada ainda.</p>'}
-    </div>
-  </aside></div>`;
-  root.innerHTML = `<div class="view day-view">${h}</div>`;
-  // rola a régua até agora
-  const tl = root.querySelector('.tl-v');
-  if (tl && ds === t) { const n = tl.querySelector('.now'); if (n) setTimeout(() => n.scrollIntoView({ block: 'center' }), 0); }
+  const prazos = list.filter(it => hasDue(it) && !isDone(it, ds)).length;
+  const taskMin = pend.reduce((s, it) => s + durationOf(it), 0);
+  const windowEnd = toMin(S.prefs.tlEnd);
+  const from = isToday ? Math.max(nowMin(), toMin(S.prefs.tlStart)) : toMin(S.prefs.tlStart);
+  const avail = Math.max(0, windowEnd - from);
+  const schedLeft = blocks.filter(b => !isDone(b.it, ds) && b.e > from).reduce((s, b) => s + (b.e - Math.max(b.s, from)), 0);
+  const free = Math.max(0, avail - schedLeft - taskMin);
+  const dn = dayName(ds);
+  const title = dn === cap(DOW_LONG[parse(ds).getDay()]) ? cap(dayMid(ds).split(',')[0]) : dn;
+  const sub = dn === cap(DOW_LONG[parse(ds).getDay()]) ? `${parse(ds).getDate()} de ${MONTHS[parse(ds).getMonth()]}` : dayLong(ds);
+  let h = `<header class="top"><div class="l"><h1>${title}<small>${sub}</small></h1><div class="nb"><button class="navbtn" data-nav="day-prev" aria-label="Dia anterior">${ic('left', 's14')}</button><button class="navbtn" data-nav="day-next" aria-label="Próximo dia">${ic('right', 's14')}</button></div>${isToday ? '' : '<button class="todayb" data-nav="today">Hoje</button>'}</div>
+    <div class="r">${seg([['day', 'Dia'], ['three', '3 dias'], ['week', 'Semana']], 'day', 'dmode')}${primaryBtn(ds)}</div></header>`;
+  h += `<div class="sumrow"><span><b>${st.done} de ${st.total}</b> feitas</span>${prazos ? `<span>${ic('flag', 's14')}<b>${prazos}</b> prazo${prazos === 1 ? '' : 's'}</span>` : ''}${blocks.length ? `<span>${ic('diamond', 's12')}<b>${blocks.length}</b> com horário</span>` : ''}
+    <span class="gr">${taskMin ? `~${fmtDur(taskMin)} de tarefas` : 'tarefas sem tempo'}</span><span><b class="g">${fmtDur(free) || '0 min'}</b> livres</span></div>`;
+  h += timelineHtml(ds, list);
+  let lft = `<div class="gh"><span class="l">Sem hora marcada<span class="n">${pend.length || ''}</span></span><span class="r">${taskMin ? `~${fmtDur(taskMin)}` : ''}</span></div>`;
+  lft += pend.length ? pend.map(it => rowHtml(it, ds)).join('') : (st.total ? '' : `<div class="empty sm"><span class="ring">${ic('check')}</span><b>Dia livre</b><p>Clique na linha do tempo para marcar algo.</p></div>`);
+  lft += addRow(ds, `Adicionar em ${dn}…`);
+  if (feitas.length) {
+    const open = S.expanded.has('dfeitas');
+    lft += `<button class="coll${open ? ' open' : ''}" data-toggle="dfeitas"><span class="l">${ic('right', 'chev s14')}Feitas${isToday ? ' hoje' : ''}<small>${feitas.length}</small></span><span class="r">${open ? '' : esc(feitas.slice(0, 2).map(it => `${it.title}${doneAt(it, ds) ? ' · ' + doneAt(it, ds) : ''}`).join(', '))}</span></button>`;
+    if (open) lft += feitas.map(it => rowHtml(it, ds)).join('');
+  }
+  const tot = Math.max(1, avail);
+  const fitP = m => Math.min(100, m / tot * 100);
+  const nx = isToday ? nextTimed(list, ds) : (blocks.find(b => !isDone(b.it, ds)) || {}).it;
+  const tm = shift(ds, 1);
+  const tmList = applyCat(itemsOn(tm)).sort(sortByTime);
+  const lw = loadWord(tm);
+  let rgt = `<div><h3>Cabe no dia?</h3><div class="fit"><div class="fitbar"><i style="width:${fitP(schedLeft)}%;background:var(--ink-2)"></i><i style="width:${fitP(taskMin)}%;background:var(--saude)"></i></div>
+    <div class="fitleg"><span><em style="background:var(--ink-2)"></em>com horário ${fmtDur(schedLeft) || '0 min'}</span><span><em style="background:var(--saude)"></em>tarefas ~${fmtDur(taskMin) || '0 min'}</span><span><em style="background:rgba(29,42,34,.12)"></em>livre ${fmtDur(free) || '0 min'}</span></div>
+    <p>${free > 60 ? 'Cabe com folga. Tarefas sem tempo esticam no que sobrar.' : free > 0 ? 'Cabe, mas apertado. Dá para passar algo para amanhã.' : 'Não cabe tudo. Passe algo para amanhã ou para Sem data.'}</p></div></div>`;
+  if (nx) {
+    const diff = nx.time ? toMin(nx.time) - nowMin() : 0;
+    rgt += `<div><h3>A seguir</h3><button class="nxc" data-open="${nx.id}" data-ds="${ds}">${catIcon(catKey(nx), 36)}<span class="tt"><b>${esc(nx.title)}</b><small>${nx.time}${nx.end_time ? ` – ${nx.end_time}` : ''}${notePreview(nx) ? ' · ' + esc(notePreview(nx)) : ''}</small></span><span class="when" style="color:${cc(nx)}">${isToday ? (hasTimeDue(nx) ? `até ${nx.time}` : fmtIn(Math.max(0, diff))) : nx.time}</span></button></div>`;
+  }
+  rgt += `<div><h3>${dayName(tm) === 'Amanhã' ? 'Amanhã' : cap(dayMid(tm))}</h3><div class="tm">${tmList.slice(0, 5).map(it => `<button class="r2" data-open="${it.id}" data-ds="${tm}"><span class="l"><i class="d" style="background:${cc(it)}"></i><span>${esc(it.title)}</span></span><small>${it.time || (durationOf(it) ? '~' + fmtDur(durationOf(it)) : '')}</small></button>`).join('') || '<div class="r2"><span class="l"><span style="color:var(--ink-3)">Nada marcado</span></span></div>'}
+    <div class="more"><span>${lw === 'livre' ? 'dia livre' : lw === 'quase livre' ? 'dia leve' : lw} · ${tarefas(tmList.length)}</span><button data-go="day" data-day="${tm}">ver →</button></div></div></div>`;
+  h += `<div class="cols"><div class="lft">${lft}</div><div class="rgt">${rgt}</div></div>`;
+  root.innerHTML = h;
 }
 
 /* ==========================================================
-   SEMANA
+   SEMANA (2a) — Semana / Úteis / 3 dias
    ========================================================== */
-function weekCard(it, ds) {
+function weekDays() {
+  if (S.weekMode === 'three') return [0, 1, 2].map(i => shift(S.threeFrom || todayStr(), i));
+  const all = [...Array(7)].map((_, i) => shift(S.week, i));
+  if (S.weekMode === 'work' || !S.prefs.showWeekend) return all.filter(ds => { const d = parse(ds).getDay(); return d !== 0 && d !== 6; });
+  return all;
+}
+function weekItem(it, ds) {
   const done = isDone(it, ds);
   const c = catOf(it);
-  if (it.time && it.kind === 'event') {
-    return `<div class="wk-ev${done ? ' done' : ''}" data-id="${it.id}" data-ds="${ds}" style="--c:${c.c};--t:${c.t}" ${isRepeating(it) ? '' : 'draggable="true"'}>
-      <span class="tm">${it.time}</span><div><b>${esc(it.title)}</b>${notePreview(it) ? `<small>${esc(notePreview(it))}</small>` : ''}</div></div>`;
+  const sel = S.openItem && S.openItem.id === it.id;
+  const drag = !isRepeating(it);
+  if (it.kind === 'event' && it.time) {
+    return `<button class="wev${done ? ' done' : ''}${sel ? ' sel' : ''}" data-open="${it.id}" data-id="${it.id}" data-ds="${ds}"${drag ? ' draggable="true"' : ''} style="--ct:${c.t};--cc:${c.c}"><span class="tm2">${it.time}</span><span class="x"><b>${esc(it.title)}</b>${notePreview(it) ? `<small>${esc(notePreview(it))}</small>` : it.end_time ? `<small>até ${it.end_time}</small>` : ''}</span></button>`;
   }
   const r = ds === todayStr() ? rolled(it) : null;
-  const sub = done ? '' : r && r.deadline ? `<small class="red">Prazo venceu ${relDay(r.from)}</small>`
-    : it.time ? `<small style="color:${c.c}">até ${it.time}</small>`
-    : durationOf(it) ? `<small>~${fmtDur(durationOf(it))}</small>` : isRepeating(it) ? `<small>${repeatLabel(it)}</small>` : '';
-  const gone = !done && ds < todayStr() && rolled(it);
-  return `<div class="wk-t${done ? ' done' : ''}${gone ? ' gone' : ''}" data-id="${it.id}" data-ds="${ds}" ${isRepeating(it) ? '' : 'draggable="true"'}>
-    <button class="ck${done ? ' on' : ''}" data-act="check"><svg><use href="#i-check"/></svg></button>
-    <div><b>${esc(it.title)}<i class="strike"></i></b>${sub}</div>
-    ${catIcon(catKey(it), 22)}
+  const sub = [];
+  if (done && !perDay(it)) sub.push(doneAt(it, ds) ? `feita às ${doneAt(it, ds)}` : 'feita');
+  else if (r && r.deadline) sub.push(`<span style="color:var(--red)">venceu ${relDay(r.from)}</span>`);
+  else if (r && S.prefs.showOrigin) sub.push(`<span class="pill">${ic('repeat', 's12')}${relDay(r.from)}</span>`);
+  if (!done && hasTimeDue(it)) sub.push(`<span style="color:${c.c}">até ${it.time}</span>`);
+  else if (it.time && it.end_time) sub.push(`${it.time} – ${it.end_time}`);
+  if (perDay(it)) sub.push(`${countOn(it, ds)} de ${perDay(it)}`);
+  else if (isRepeating(it)) sub.push(`${ic('repeat', 's12')}${repeatLabel(it)}`);
+  else if (durationOf(it) && !done) sub.push(`~${fmtDur(durationOf(it))}`);
+  return `<div class="tk${done ? ' done' : ''}${sel ? ' sel' : ''}" data-id="${it.id}" data-ds="${ds}"${drag ? ' draggable="true"' : ''} style="--cc:${c.c}">
+    <button class="chk${done ? ' done' : ''}" data-act="check" aria-label="Concluir">${CHECK}</button>
+    <span class="x"><b>${esc(it.title)}</b>${sub.length ? `<small>${sub.join('<span class="dot">·</span>')}</small>` : ''}</span>
+    ${catIcon(catKey(it), 24, { alert: isOverdue(it, ds) && !done })}</div>`;
+}
+function renderWeek(root) {
+  const t = todayStr();
+  const days = weekDays();
+  const first = days[0], last = days[days.length - 1];
+  const lists = days.map(ds => applyCat(itemsOn(ds, { withRolled: ds === t })));
+  const total = lists.flat().length;
+  const done = lists.reduce((s, l, i) => s + l.filter(it => isDone(it, days[i])).length, 0);
+  const prazos = new Set(lists.flat().filter(hasDue).map(it => it.id)).size;
+  const timed = lists.flat().filter(it => it.kind === 'event' && it.time).length;
+  const future = days.filter(ds => ds >= t);
+  const lightest = future.length > 1 ? future.reduce((a, b) => (itemsOn(b).length < itemsOn(a).length ? b : a)) : null;
+  const rangeLabel = parse(first).getMonth() === parse(last).getMonth()
+    ? `${parse(first).getDate()} – ${parse(last).getDate()} ${MON[parse(last).getMonth()]}`
+    : `${parse(first).getDate()} ${MON[parse(first).getMonth()]} – ${parse(last).getDate()} ${MON[parse(last).getMonth()]}`;
+  const prev = S.weekMode === 'three' ? 'three-prev' : 'week-prev', next = S.weekMode === 'three' ? 'three-next' : 'week-next';
+  let h = `<header class="top"><div class="l"><h1>${S.weekMode === 'three' ? '3 dias' : 'Semana'}</h1><span class="range">${rangeLabel}</span><div class="nb"><button class="ib" data-nav="${prev}" aria-label="Anterior">${ic('left', 's14')}</button><button class="ib" data-nav="${next}" aria-label="Próxima">${ic('right', 's14')}</button></div><button class="tb" data-nav="today">Hoje</button></div>
+    <div class="r">${seg([['week', 'Semana'], ['work', 'Úteis'], ['three', '3 dias']], S.weekMode, 'wmode')}${S.trayCollapsed ? `<button class="ib" data-act="tray-toggle" title="Mostrar Sem data" aria-label="Mostrar Sem data">${ic('inbox', 's14')}</button>` : ''}${primaryBtn()}</div></header>`;
+  h += `<div class="sumrow"><span><b>${done} de ${total}</b> feitas</span>${prazos ? `<span>${ic('flag', 's14')}<b>${prazos}</b> prazo${prazos === 1 ? '' : 's'}</span>` : ''}${timed ? `<span>${ic('diamond', 's12')}<b>${timed}</b> com horário</span>` : ''}${lightest ? `<span class="gr">Dia mais leve: <b>${DOW_LONG[parse(lightest).getDay()]}</b></span>` : ''}</div>`;
+  h += `<div class="week" style="--n:${days.length}">`;
+  days.forEach((ds, i) => {
+    const d = parse(ds);
+    const list = lists[i].slice().sort((a, b) => (a.kind === 'event' && a.time ? 0 : 1) - (b.kind === 'event' && b.time ? 0 : 1) || sortByTime(a, b));
+    const dn = list.filter(it => isDone(it, ds)).length;
+    const past = ds < t, isT = ds === t, wk = d.getDay() === 0 || d.getDay() === 6;
+    const cnt = !list.length ? '<span class="cnt">livre</span>' : past ? `<span class="cnt${dn === list.length ? ' g' : ''}">${dn}/${list.length}</span>` : `<span class="cnt">${isT ? `${dn}/${list.length}` : list.length}</span>`;
+    const load = list.slice(0, 8).map(it => `<i style="flex:1;background:${cc(it)};opacity:${isDone(it, ds) ? .35 : 1}"></i>`).join('');
+    let items = '';
+    if (past) {
+      const doneL = list.filter(it => isDone(it, ds));
+      const missed = list.filter(it => !isDone(it, ds) && !isRepeating(it));
+      items += doneL.slice(0, 3).map(it => weekItem(it, ds)).join('');
+      if (doneL.length > 3) items += `<div class="wpast">+${doneL.length - 3} feita${doneL.length - 3 === 1 ? '' : 's'}</div>`;
+      if (missed.length) items += `<div class="wpast">${ic('repeat', 's12')}${missed.length} passou para hoje</div>`;
+    } else {
+      items += list.map(it => weekItem(it, ds)).join('');
+      items += `<button class="addd" data-new data-day="${ds}">${ic('plus', 's12')}Adicionar</button>`;
+    }
+    h += `<div class="col${isT ? ' today' : ''}${past ? ' past' : ''}${wk ? ' wknd' : ''}" data-drop="${ds}">
+      <div class="wdh" data-go="day" data-day="${ds}"><div class="r1"><span class="dname"><small>${DOW[d.getDay()]}</small><b>${d.getDate()}</b></span>${cnt}</div><div class="wload">${load}</div></div>
+      <div class="items">${items}</div></div>`;
+  });
+  h += '</div>';
+  root.innerHTML = h;
+}
+function undatedGroups() {
+  const und = applyCat(S.items.filter(it => isUndated(it) && !isDone(it)));
+  return { week: und.filter(it => horizonOf(it) === 'week'), month: und.filter(it => horizonOf(it) === 'month'), someday: und.filter(it => horizonOf(it) === 'someday'), all: und };
+}
+function trayHtml() {
+  const g = undatedGroups();
+  const ut = it => `<button class="ut${S.openItem && S.openItem.id === it.id ? ' sel' : ''}" data-id="${it.id}" data-ds="" draggable="true" style="--cc:${cc(it)}">${catIcon(catKey(it), 26)}<span class="x"><b>${esc(it.title)}</b><small>${[catKey(it) ? catOf(it).n : '', durationOf(it) ? `~${fmtDur(durationOf(it))}` : ''].filter(Boolean).join(' · ') || 'sem tempo'}</small></span></button>`;
+  const sunday = ymd(addDays(weekStart(new Date()), 6));
+  return `<div class="tray"><div class="ph"><div class="t"><span class="lbl">Sem data<em>${g.all.length}</em></span><button class="ib2" data-act="tray-toggle" title="Recolher" aria-label="Recolher">${ic('right', 's14')}</button></div><p>Arraste para um dia quando souber. Nada aqui fica atrasado.</p></div>
+    <div class="tb2">
+      <div class="hz"><span>Esta semana</span><em>até ${dayShort(sunday)} · ${g.week.length}</em></div>${g.week.map(ut).join('') || '<div class="ut hole">Nada para esta semana</div>'}
+      <div class="hz"><span>Este mês</span><em>${g.month.length}</em></div>${g.month.map(ut).join('') || '<div class="ut hole">Vazio</div>'}
+      <div class="hz"><span>Algum dia</span><em>${g.someday.length}</em></div><div class="someday">${g.someday.map(it => `<button data-id="${it.id}" data-ds="" draggable="true">${esc(it.title)}</button>`).join('') || '<span style="font-size:13px;color:var(--ink-3)">Ideias soltas aparecem aqui</span>'}</div>
+    </div>
+    <div class="keys"><span><kbd>T</kbd>amanhã</span><span><kbd>W</kbd>fim de semana</span><span><kbd>←</kbd><kbd>→</kbd>mover dia</span></div></div>`;
+}
+
+/* ==========================================================
+   MÊS (3a)
+   ========================================================== */
+function monthCellItems(ds) {
+  // repetições diárias poluem a grade: ficam de fora das células
+  return applyCat(itemsOn(ds, { withRolled: ds === todayStr() })).filter(it => !['daily', 'weekdays', 'xweek'].includes(it.repeat));
+}
+function renderMonth(root) {
+  const t = todayStr();
+  const m = parse(S.month);
+  const y = m.getFullYear(), mo = m.getMonth();
+  const start = weekStart(new Date(y, mo, 1));
+  const lastDay = new Date(y, mo + 1, 0);
+  const weeks = Math.ceil((diffDays(ymd(start), ymd(lastDay)) + 1) / 7);
+  let done = 0, total = 0, timed = 0;
+  const prazos = new Set();
+  let fullest = null, fullN = -1;
+  for (let i = 0; i < weeks * 7; i++) {
+    const ds = ymd(addDays(start, i));
+    const list = applyCat(itemsOn(ds));
+    if (parse(ds).getMonth() === mo) {
+      total += list.length; done += list.filter(it => isDone(it, ds)).length;
+      timed += list.filter(it => it.kind === 'event' && it.time).length;
+      list.filter(hasDue).forEach(it => prazos.add(it.id));
+    }
+    if (i % 7 === 0) {
+      let n = 0; for (let k = 0; k < 7; k++) n += applyCat(itemsOn(ymd(addDays(start, i + k)))).length;
+      if (n > fullN) { fullN = n; fullest = ymd(addDays(start, i)); }
+    }
+  }
+  const order = S.prefs.weekStart === 0 ? [0, 1, 2, 3, 4, 5, 6] : [1, 2, 3, 4, 5, 6, 0];
+  let h = `<header class="top"><div class="l"><h1>${cap(MONTHS[mo])}</h1><span class="range">${y}</span><div class="nb"><button class="ib" data-nav="month-prev" aria-label="Mês anterior">${ic('left', 's14')}</button><button class="ib" data-nav="month-next" aria-label="Próximo mês">${ic('right', 's14')}</button></div><button class="tb" data-nav="today">Hoje</button></div>
+    <div class="r">${seg([['all', 'Tudo'], ['timed', 'Só com horário'], ['due', 'Prazos']], S.monthFilter, 'mfilter')}${S.trayCollapsed ? `<button class="ib" data-act="tray-toggle" title="Mostrar o dia" aria-label="Mostrar o dia">${ic('panel', 's14')}</button>` : ''}${primaryBtn()}</div></header>`;
+  h += `<div class="sumrow"><span><b>${done} de ${total}</b> feitas no mês</span>${prazos.size ? `<span>${ic('flag', 's14')}<b>${prazos.size}</b> prazo${prazos.size === 1 ? '' : 's'}</span>` : ''}${timed ? `<span>${ic('diamond', 's12')}<b>${timed}</b> com horário</span>` : ''}${fullN > 0 ? `<span class="gr">Semana mais cheia: <b>${parse(fullest).getDate()} – ${parse(shift(fullest, 6)).getDate()} ${MON[parse(shift(fullest, 6)).getMonth()]}</b></span>` : ''}</div>`;
+  h += `<div class="wd">${order.map(d => `<span>${DOW[d]}</span>`).join('')}</div><div class="mgrid" style="grid-template-rows:repeat(${weeks},minmax(0,1fr))">`;
+  for (let i = 0; i < weeks * 7; i++) {
+    const ds = ymd(addDays(start, i));
+    const d = parse(ds);
+    const out = d.getMonth() !== mo;
+    let list = monthCellItems(ds).sort((a, b) => (a.kind === 'event' && a.time ? 0 : 1) - (b.kind === 'event' && b.time ? 0 : 1) || sortByTime(a, b));
+    if (S.monthFilter === 'timed') list = list.filter(it => it.time);
+    if (S.monthFilter === 'due') list = list.filter(hasDue);
+    const past = ds < t;
+    const dn = list.filter(it => isDone(it, ds)).length;
+    const hol = holiday(ds);
+    const load = list.slice(0, 8).map(it => `<i style="flex:1;background:${cc(it)};opacity:${isDone(it, ds) ? .35 : 1}"></i>`).join('');
+    let items = '';
+    if (past && list.length && dn === list.length) items = `<div class="ok"><i></i>tudo feito</div>`;
+    else if (past && list.length) {
+      const missed = list.filter(it => !isDone(it, ds) && !isRepeating(it)).length;
+      items = list.filter(it => isDone(it, ds)).slice(0, 2).map(it => `<div class="it done"><span class="d" style="background:${cc(it)}"></span><b>${esc(it.title)}</b></div>`).join('')
+        + (missed ? `<div class="ok">${ic('repeat', 's12')}${missed} passou ${diffDays(ds, t) === 1 ? 'para hoje' : 'adiante'}</div>` : '');
+    } else {
+      const max = 3;
+      items = list.slice(0, max).map(it => {
+        const pz = hasDue(it) && !isDone(it, ds);
+        if (it.kind === 'event' && it.time) return `<div class="it ev${isDone(it, ds) ? ' done' : ''}"><span class="t2" style="color:${cc(it)}">${it.time}</span><b>${esc(it.title)}</b></div>`;
+        return `<div class="it${isDone(it, ds) ? ' done' : ''}${pz ? ' pz' : ''}">${pz ? ic('flag') : `<span class="d" style="background:${cc(it)}"></span>`}<b>${esc(it.title)}</b></div>`;
+      }).join('') + (list.length > max ? `<div class="more">+${list.length - max} tarefa${list.length - max === 1 ? '' : 's'}</div>` : '');
+    }
+    const wk = d.getDay() === 0 || d.getDay() === 6;
+    h += `<div class="c${out ? ' out' : ''}${past ? ' past' : ''}${wk ? ' we' : ''}${ds === t ? ' today' : ''}${ds === S.day ? ' sel' : ''}" data-mday="${ds}" data-drop="${ds}">
+      <div class="ch"><span class="l"><span class="num">${d.getDate()}</span>${hol ? `<span class="hol">${hol}</span>` : ''}</span>${list.length && !(past && dn === list.length) ? `<span class="meta">${past ? `${dn}/${list.length}` : list.length}</span>` : ''}</div>
+      ${list.length ? `<div class="ld">${load}</div>` : ''}${items}</div>`;
+  }
+  h += '</div>';
+  root.innerHTML = h;
+}
+function monthPanelHtml() {
+  const ds = S.day;
+  const t = todayStr();
+  const list = applyCat(itemsOn(ds, { withRolled: ds === t })).sort(sortByTime);
+  const dn = list.filter(it => isDone(it, ds)).length;
+  const est = list.filter(it => !isDone(it, ds)).reduce((s, it) => s + durationOf(it), 0);
+  const und = S.items.filter(it => isUndated(it) && !isDone(it)).length;
+  const hol = holiday(ds);
+  const rows = list.map(it => {
+    const done = isDone(it, ds);
+    const sel = S.openItem && S.openItem.id === it.id;
+    const sub = rowMeta(it, ds, { compact: true }).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    const right = it.time ? `<span class="tm3">${it.time}</span>` : durationOf(it) ? `<span class="tm3 s">~${fmtDur(durationOf(it))}</span>` : '';
+    return `<div class="r${done ? ' done' : ''}${sel ? ' sel' : ''}" data-id="${it.id}" data-ds="${ds}" style="--cc:${cc(it)}"><button class="chk${done ? ' done' : ''}" data-act="check" aria-label="Concluir">${CHECK}</button>${catIcon(catKey(it), 28, { alert: isOverdue(it, ds) && !done })}<span class="x"><b>${esc(it.title)}</b>${sub ? `<small>${sub}</small>` : ''}</span>${right}</div>`;
+  }).join('');
+  return `<div class="mday"><div class="mdh"><div><h2>${dayName(ds)}</h2><p>${dayLong(ds)}${hol ? ` · ${hol}` : ''}</p></div><div class="x"><button class="ib2" data-nav="mday-prev" aria-label="Dia anterior">${ic('left', 's14')}</button><button class="ib2" data-nav="mday-next" aria-label="Próximo dia">${ic('right', 's14')}</button><button class="ib2" data-act="tray-toggle" aria-label="Recolher">${ic('x', 's14')}</button></div></div>
+    <div class="mprog"><span>${dn} de ${list.length}</span><span class="b"><i style="width:${list.length ? dn / list.length * 100 : 0}%"></i></span><span>${est ? `~${fmtDur(est)} estimadas` : list.length ? 'sem estimativa' : 'dia livre'}</span></div>
+    <div class="mlist">${rows}<button class="r add2" data-new data-day="${ds}">${ic('plus', 's14')}Adicionar em ${dayName(ds) === 'Hoje' ? 'hoje' : dayShort(ds)}</button></div>
+    <div class="mfoot"><button class="mfr" data-go="undated"><span class="l">${ic('inbox')}Sem data<small>${und}</small></span><small>arraste para um dia do mês ${ic('right', 's12')}</small></button></div></div>`;
+}
+
+/* ==========================================================
+   SEM DATA (4a)
+   ========================================================== */
+function weeksAgo(it) {
+  const c = fromSql(it.created_at);
+  return c ? Math.floor((Date.now() - c) / (7 * 864e5)) : 0;
+}
+function nextDays(n = 14) {
+  const t = todayStr();
+  return [...Array(n)].map((_, i) => shift(t, i)).map(ds => ({ ds, n: itemsOn(ds).filter(it => !isDone(it, ds)).length }));
+}
+function undatedRow(it, opts = {}) {
+  const picked = S.picked.has(it.id);
+  const sel = S.openItem && S.openItem.id === it.id;
+  const some = horizonOf(it) === 'someday';
+  const w = weeksAgo(it);
+  const meta = [];
+  if (catKey(it)) meta.push(`<span class="s">${catOf(it).n}</span>`);
+  if (some) { const c = fromSql(it.created_at); meta.push(`Ideia${c ? ` · criada em ${MON[c.getMonth()]}` : ''}`); }
+  if (w >= 2) meta.push(`<span class="pill">aqui há ${w} semanas</span>`);
+  const cl = checklist(it);
+  if (cl) meta.push(`<span class="s">${ic('done', 's12')}${cl.done}/${cl.total}</span>`);
+  if (notePreview(it) && meta.length < 3) meta.push(`<span class="np">${esc(notePreview(it))}</span>`);
+  let sug = '';
+  if (!some && opts.sug) {
+    const d = durationOf(it);
+    if (loadOf(todayStr()) <= 4 && (!d || d <= 60)) sug += `<button class="chip g" data-act="today">${ic('arrow', 's12')}Hoje cabe${d ? ` · ${fmtDur(d)}` : ''}</button>`;
+    else if (opts.light) sug += `<button class="chip" data-act="to" data-to="${opts.light}">${ic('cal', 's12')}${dayShort(opts.light).replace(/ \S+$/, '')}</button>`;
+    if (d > 90) sug += `<span class="chip">${ic('split', 's12')}Dividir em partes</span>`;
+  }
+  return `<div class="row${picked ? ' picked' : ''}${sel ? ' sel' : ''}${some ? ' some' : ''}" data-id="${it.id}" data-ds="" draggable="true" style="--cc:${cc(it)}">
+    <span class="grip">${ic('grip')}</span>
+    <button class="sel-box" data-act="pick" aria-label="Selecionar">${CHECK}</button>
+    ${catIcon(catKey(it), 36)}
+    <div class="tt"><div class="t"><span class="x">${esc(it.title)}</span>${it.priority === 2 ? ic('flag', 'flag') : ''}</div><div class="m">${meta.join('<span class="dot">·</span>') || 'sem detalhes'}</div></div>
+    ${sug ? `<div class="sugc">${sug}</div>` : ''}
+    <div class="dur">${durationOf(it) ? `~${fmtDur(durationOf(it))}` : 'sem tempo'}</div>
   </div>`;
 }
-
-function renderWeek(root) {
-  const ws = parse(S.week);
-  const t = todayStr();
-  const days = [...Array(7)].map((_, i) => ymd(addDays(ws, i)));
-  let total = 0, done = 0, prazos = 0, timed = 0;
-  const cols = days.map(ds => {
-    const list = applyFilter(itemsOn(ds, { withRolled: ds === t })).sort(sortByTime);
-    const dn = list.filter(it => isDone(it, ds)).length;
-    total += list.length; done += dn;
-    prazos += list.filter(it => it.kind === 'task' && it.time).length;
-    timed += list.filter(it => it.time).length;
-    const d = parse(ds);
-    const past = ds < t;
-    const bars = list.map(it => `<i style="background:${catOf(it).c};opacity:${isDone(it, ds) ? .35 : 1}"></i>`).join('');
-    const pend = list.filter(it => !isDone(it, ds));
-    const fe = list.filter(it => isDone(it, ds));
-    const right = !list.length ? 'livre' : dn === list.length ? `${dn}/${list.length}` : past ? `${dn}/${list.length}` : list.length;
-    return `<div class="wcol${ds === t ? ' td' : ''}${past ? ' past' : ''}" data-drop="${ds}">
-      <button class="wh" data-strip="${ds}"><span class="dw">${ds === t ? 'hoje' : DOW[d.getDay()]}</span><b>${d.getDate()}</b><span class="grow"></span><span class="n">${right}</span></button>
-      <div class="wbars">${bars}</div>
-      <div class="wbody">
-        ${(past ? fe.length && !pend.length ? fe.map(it => weekCard(it, ds)).join('') : list.map(it => weekCard(it, ds)).join('') : pend.map(it => weekCard(it, ds)).join('') + fe.map(it => weekCard(it, ds)).join(''))}
-        <button class="add-row sm" data-new data-day="${ds}">${ic('plus')}<span>Adicionar</span></button>
-      </div>
-    </div>`;
-  }).join('');
-  const a = parse(days[0]), b = parse(days[6]);
-  const range = a.getMonth() === b.getMonth() ? `${a.getDate()} – ${b.getDate()} ${MON[b.getMonth()]}` : `${a.getDate()} ${MON[a.getMonth()]} – ${b.getDate()} ${MON[b.getMonth()]}`;
-  const undated = S.items.filter(it => isUndated(it) && !isDone(it)).sort(sortItems);
-
-  let h = viewHead(`Semana <span class="h-sub">${range}</span>`,
-    `<b>${done} de ${total}</b> feitas ${prazos ? `<i class="dot">·</i>${ic('flag', 'xs')} ${prazos} prazo${prazos === 1 ? '' : 's'}` : ''} ${timed ? `<i class="dot">·</i>${timed} com horário` : ''}`,
-    `${navArrows('week-prev', 'week-next')}<div class="seg sm"><button data-go="day">Dia</button><button class="on">Semana</button></div>`);
-  h += `<div class="week-wrap"><div class="wgrid">${cols}</div>
-    <aside class="wk-side" data-drop="">
-      <div class="gh"><b>${ic('inbox', 'xs')} Sem data</b><span class="n">${undated.length || ''}</span></div>
-      <div class="rows">${undated.map(it => rowHtml(it, '', { compact: true })).join('') || '<p class="muted pad">Nada sem data.</p>'}</div>
-    </aside></div>`;
-  root.innerHTML = `<div class="view week-view">${h}</div>`;
-  if (!isDesktop() && !renderWeek.scrolled) {
-    renderWeek.scrolled = true;
-    const td = root.querySelector('.wcol.td');
-    if (td) setTimeout(() => td.scrollIntoView({ block: 'start' }), 0);
-  }
-}
-
-/* ==========================================================
-   MÊS
-   ========================================================== */
-function renderMonth(root) {
-  const m0 = parse(S.month);
-  const t = todayStr();
-  const gridStart = weekStart(m0);
-  const lastDay = new Date(m0.getFullYear(), m0.getMonth() + 1, 0);
-  const weeks = Math.ceil(((lastDay - gridStart) / 864e5 + 1) / 7);
-  let cells = '', doneM = 0, totM = 0, prazoM = 0;
-  for (let i = 0; i < weeks * 7; i++) {
-    const ds = ymd(addDays(gridStart, i));
-    const d = parse(ds);
-    const inM = d.getMonth() === m0.getMonth();
-    const list = applyFilter(itemsOn(ds, { withRolled: ds === t })).sort(sortByTime);
-    const dn = list.filter(it => isDone(it, ds)).length;
-    if (inM) { doneM += dn; totM += list.length; prazoM += list.filter(it => it.kind === 'task' && it.time).length; }
-    const bars = list.slice(0, 8).map(it => `<i style="background:${catOf(it).c};opacity:${isDone(it, ds) ? .35 : 1}"></i>`).join('');
-    const past = ds < t;
-    let body;
-    if (past && list.length && dn === list.length) body = `<span class="all-done">${ic('done', 'xs')}tudo feito</span>`;
-    else body = list.slice(0, 3).map(it => `<span class="ml${isDone(it, ds) ? ' done' : ''}">${it.time ? `<em>${it.time}</em>` : `<i style="background:${catOf(it).c}"></i>`}${esc(it.title)}</span>`).join('')
-      + (list.length > 3 ? `<span class="more">+${list.length - 3} tarefa${list.length - 3 === 1 ? '' : 's'}</span>` : '');
-    cells += `<button class="mc${inM ? '' : ' out'}${ds === t ? ' td' : ''}${ds === S.day ? ' on' : ''}${past ? ' past' : ''}" data-mday="${ds}" data-drop="${ds}">
-      <span class="mh"><b>${d.getDate()}</b><span class="n">${list.length ? (past ? `${dn}/${list.length}` : list.length) : ''}</span></span>
-      <span class="mbars">${bars}</span>${body}</button>`;
-  }
-  const sel = S.day;
-  const sst = dayStats(sel);
-  const pend = sst.list.filter(it => !isDone(it, sel)).sort(sortByTime);
-  const fe = sst.list.filter(it => isDone(it, sel));
-  let h = viewHead(`${MONTHS[m0.getMonth()][0].toUpperCase() + MONTHS[m0.getMonth()].slice(1)} <span class="h-sub">${m0.getFullYear()}</span>`,
-    `<b>${doneM} de ${totM}</b> feitas no mês ${prazoM ? `<i class="dot">·</i>${ic('flag', 'xs')} ${prazoM} prazo${prazoM === 1 ? '' : 's'}` : ''}`,
-    navArrows('month-prev', 'month-next'));
-  h += `<div class="month-wrap"><div class="mgrid"><div class="mdow">${['seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom'].map(x => `<span>${x}</span>`).join('')}</div><div class="mcells" style="grid-template-rows:repeat(${weeks},1fr)">${cells}</div></div>
-    <aside class="m-side">
-      <div class="ms-h"><div><b>${dayName(sel)}</b><span>${dayLong(sel)}</span></div><button class="sq" data-strip="${sel}" title="Abrir dia">${ic('arrow')}</button></div>
-      <div class="ms-p">${ringSvg(sst.done, sst.total, 16)}<span>${sst.done} de ${sst.total}</span></div>
-      <div class="rows" data-day="${sel}">${pend.map(it => rowHtml(it, sel, { compact: true })).join('')}${fe.map(it => rowHtml(it, sel, { compact: true })).join('')}</div>
-      <button class="add-row" data-new data-day="${sel}">${ic('plus')}<span>Adicionar em ${dayShort(sel)}…</span></button>
-    </aside></div>`;
-  root.innerHTML = `<div class="view month-view">${h}</div>`;
-}
-
-/* ==========================================================
-   SEM DATA
-   ========================================================== */
 function renderUndated(root) {
-  const list = applyFilter(S.items.filter(it => isUndated(it) && !isDone(it))).sort(sortItems);
-  const groups = {};
-  for (const it of list) (groups[catKey(it) || 'none'] ||= []).push(it);
-  const acts = `<button class="mini txt" data-act="today">Hoje</button><button class="mini txt" data-act="tomorrow">Amanhã</button>`;
-  let h = viewHead(`Sem data <span class="h-sub">${list.length || ''}</span>`, `nada aqui vence`);
-  if (!list.length) h += `<div class="empty-day big"><img src="${SLOTH}" alt="" width="96"><b>Tudo com dia</b><span>Nada esperando por uma data.</span></div>`;
-  for (const [k, items] of Object.entries(groups)) {
-    const c = CATS[k] || NO_CAT;
-    h += `<section class="grp open"><div class="gh"><b>${c.n}</b><span class="n">${items.length}</span></div>
-      <div class="rows swipe" data-day="">${items.map(it => rowHtml(it, '', { actions: acts })).join('')}</div></section>`;
+  const g = undatedGroups();
+  let list = g.all;
+  if (S.undatedFilter === 'quick') list = list.filter(it => durationOf(it) && durationOf(it) <= 15);
+  const total = g.all.reduce((s, it) => s + durationOf(it), 0);
+  const ahead = nextDays(7).filter(d => d.ds > todayStr()).sort((a, b) => a.n - b.n);
+  const light = ahead[0] && ahead[0].ds;
+  const sunday = ymd(addDays(weekStart(new Date()), 6));
+  const monthEnd = ymd(new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0));
+  let h = `<header class="top"><div><h1>Sem data<em>${tarefas(g.all.length)}${total ? ` · ~${fmtDur(total)} no total` : ''}</em></h1><p>Coisas para fazer quando der. Nada aqui atrasa.</p></div><div class="r">${searchBox()}${primaryBtn('none')}</div></header>`;
+  h += `<div class="fr">${seg([['all', 'Todas', g.all.length], ['quick', 'Rapidinhas', g.all.filter(it => durationOf(it) && durationOf(it) <= 15).length], ['week', 'Esta semana', g.week.length], ['month', 'Este mês', g.month.length], ['someday', 'Algum dia', g.someday.length]], S.undatedFilter, 'ufilter')}<div class="tools">${catTool()}<button class="${S.undatedSort === 'dur' ? 'on' : ''}" data-act="dur-sort">${ic('hourglass', 's14')}Duração</button></div></div>`;
+  h += '<div class="scroll">';
+  const groups = [['week', 'Esta semana', `até ${dayShort(sunday)}`], ['month', 'Este mês', `até ${dayShort(monthEnd)}`], ['someday', 'Algum dia', '']];
+  let any = false;
+  for (const [k, label, sub] of groups) {
+    if (!['all', 'quick', k].includes(S.undatedFilter)) continue;
+    let gl = list.filter(it => horizonOf(it) === k);
+    if (S.undatedSort === 'dur') gl = gl.slice().sort((a, b) => (durationOf(a) || 999) - (durationOf(b) || 999));
+    if (!gl.length) continue;
+    any = true;
+    const gt = gl.reduce((s, it) => s + durationOf(it), 0);
+    h += `<div class="gh" data-hz="${k}"><span class="l">${label}${sub ? `<small>${sub}</small>` : ''}<span class="n">${gl.length}${gt ? ` · ~${fmtDur(gt)}` : ''}</span></span>${k !== 'someday' ? '<span class="r">Sugestões pelo dia mais leve</span>' : ''}</div>`;
+    h += gl.map(it => undatedRow(it, { sug: k !== 'someday', light })).join('');
   }
-  h += `<button class="add-row" data-new data-day="none">${ic('plus')}<span>Adicionar sem data…</span></button>`;
-  root.innerHTML = `<div class="view undated-view">${h}</div>`;
+  if (!any) h += `<div class="empty"><span class="ring">${ic('inbox')}</span><b>Nada sem data</b><p>Quando algo não tiver dia, ele espera aqui sem atrasar.</p></div>`;
+  h += addRow('none', 'Adicionar em Sem data…');
+  h += '</div>';
+  if (S.picked.size) {
+    h += `<div class="bulk"><span class="n">${ic('done', 's14')}${S.picked.size} selecionada${S.picked.size === 1 ? '' : 's'}</span>
+      <button data-bulk="day">Dar um dia <kbd>D</kbd></button><button data-bulk="horizon">Horizonte <kbd>H</kbd></button><button data-bulk="cat">Categoria <kbd>C</kbd></button><button data-bulk="done">Concluir <kbd>X</kbd></button><button data-bulk="clear"><kbd>Esc</kbd></button></div>`;
+  }
+  root.innerHTML = h;
+}
+function undatedPanelHtml() {
+  const t = todayStr();
+  const rows = nextDays(14).map(({ ds, n }) => {
+    const d = parse(ds);
+    const list = itemsOn(ds);
+    const bars = [...Array(8)].map((_, i) => list[i] ? `<i style="background:${cc(list[i])};opacity:${isDone(list[i], ds) ? .35 : 1}"></i>` : '<i class="em"></i>').join('');
+    const wk = d.getDay() === 0 || d.getDay() === 6;
+    return `<button class="dd${ds === t ? ' today' : ''}${n <= 1 ? ' light' : ''}${wk ? ' we' : ''}" data-drop="${ds}" data-go="day" data-day="${ds}"><span class="w"><small>${ds === shift(t, 1) ? 'amanhã' : DOW_LONG[d.getDay()]}</small><b>${d.getDate()} ${MON[d.getMonth()]}</b></span><span class="bar">${bars}</span><span class="cc2">${n === 0 ? 'livre' : n === 1 ? 'leve · 1' : tarefas(n)}</span></button>`;
+  }).join('');
+  return `<div class="panel"><div class="ph"><div class="t">Próximos dias</div><p>Arraste uma tarefa para o dia. A barra mostra o quanto o dia já tem.</p></div>
+    <div class="dlist">${rows}</div>
+    <div class="keys"><span><kbd>D</kbd>dar um dia</span><span><kbd>H</kbd>horizonte</span><span><kbd>X</kbd>concluir</span></div></div>`;
 }
 
 /* ==========================================================
-   CONCLUÍDAS
+   CONCLUÍDAS (5a)
    ========================================================== */
+function completionsIn(from, to) {
+  const out = [];
+  for (const it of S.items) for (const c of it.completions || []) if (c >= from && c <= to) out.push({ it, ds: c });
+  return out;
+}
+const normTxt = s => (s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 function renderDone(root) {
   const t = todayStr();
-  const byDay = {};
-  for (const it of S.items) for (const c of it.completions || []) if (c >= shift(t, -90)) (byDay[c] ||= []).push(it);
-  const { n } = streak();
-  const days = Object.keys(byDay).sort().reverse();
-  const total30 = days.filter(d => d >= shift(t, -29)).reduce((s, d) => s + byDay[d].length, 0);
-  let chart = '';
-  const counts = [...Array(14)].map((_, i) => (byDay[shift(t, i - 13)] || []).length);
-  const mx = Math.max(1, ...counts);
-  counts.forEach((c, i) => { chart += `<span class="cb${i === 13 ? ' td' : ''}" title="${dayShort(shift(t, i - 13))}: ${c}"><i style="height:${c ? 8 + c / mx * 52 : 3}px"></i><em>${DOW[parse(shift(t, i - 13)).getDay()][0]}</em></span>`; });
-  let h = viewHead('Concluídas', `${total30} nos últimos 30 dias`);
-  h += `<div class="done-top"><div class="stat"><b>${n}</b><span>dia${n === 1 ? '' : 's'} seguido${n === 1 ? '' : 's'}</span></div><div class="stat"><b>${(byDay[t] || []).length}</b><span>hoje</span></div><div class="chart">${chart}</div></div>`;
-  if (!days.length) h += `<div class="empty-day big"><img src="${SLOTH}" alt="" width="96"><b>Nada concluído ainda</b><span>O que você terminar aparece aqui.</span></div>`;
-  for (const ds of days) {
-    h += `<section class="grp open"><div class="gh"><b>${dayName(ds)}</b><span>${dayShort(ds).replace(/^\S+ /, '')}</span><span class="n">${byDay[ds].length}</span></div>
-      <div class="rows">${byDay[ds].map(it => rowHtml(it, isRepeating(it) ? ds : ds, { compact: true, drag: false })).join('')}</div></section>`;
+  const ws = ymd(weekStart(new Date()));
+  const ms = t.slice(0, 8) + '01';
+  const from = S.doneRange === 'week' ? ws : S.doneRange === 'month' ? ms : '0000-01-01';
+  const q = normTxt(S.doneQuery);
+  const list = completionsIn(from, t).filter(x => (!S.cat || catKey(x.it) === S.cat) && (!S.donePrio || x.it.priority === 2) && (!q || normTxt(x.it.title).includes(q)));
+  const weekN = completionsIn(ws, t).length;
+  let h = `<header class="top"><div><h1>Concluídas<em>${weekN} esta semana</em></h1><p>O que já saiu da frente. Dá para reabrir ou repetir.</p></div>
+    <div class="r"><label class="search" style="width:220px"><span>${ic('search', 's14')}<input id="done-q" placeholder="Buscar nas concluídas" value="${esc(S.doneQuery || '')}"></span></label></div></header>`;
+  h += `<div class="fr">${seg([['week', 'Esta semana'], ['month', 'Este mês'], ['all', 'Tudo']], S.doneRange, 'drange')}<div class="tools">${catTool()}<button class="${S.donePrio ? 'on' : ''}" data-act="done-prio">${ic('flag', 's14')}Só principais</button></div></div>`;
+  h += '<div class="scroll">';
+  const byDay = new Map();
+  for (const x of list) { if (!byDay.has(x.ds)) byDay.set(x.ds, []); byDay.get(x.ds).push(x); }
+  const daysSorted = [...byDay.keys()].sort().reverse();
+  if (!daysSorted.length) h += `<div class="empty"><span class="ring">${ic('done')}</span><b>Nada concluído ${S.doneRange === 'week' ? 'esta semana' : S.doneRange === 'month' ? 'este mês' : 'ainda'}</b><p>${q ? 'Nada com esse nome.' : 'Quando você concluir algo, aparece aqui.'}</p></div>`;
+  let shown = 0;
+  for (const ds of daysSorted) {
+    const xs = byDay.get(ds).sort((a, b) => ((b.it.done_at || {})[ds] || '').localeCompare((a.it.done_at || {})[ds] || ''));
+    const dayAll = itemsOn(ds);
+    const missed = dayAll.filter(it => !isDone(it, ds) && !isRepeating(it)).length;
+    const key = 'd' + ds;
+    const mini = xs.slice(0, 6).map(x => `<i style="background:${cc(x.it)}"></i>`).join('');
+    const status = dayAll.length && dayAll.every(it => isDone(it, ds)) ? 'dia completo' : `${xs.length} de ${Math.max(xs.length, dayAll.length)}${missed ? ` · ${missed} passou para ${diffDays(ds, t) === 1 ? 'hoje' : 'depois'}` : ''}`;
+    if (ds < ws && !S.expanded.has(key) && shown > 12) {
+      h += `<button class="coll" data-toggle="${key}"><span class="l">${ic('right', 'chev s14')}${cap(dayShort(ds))}</span><span class="r"><span class="mini">${mini}</span>${xs.length} feita${xs.length === 1 ? '' : 's'}</span></button>`;
+      continue;
+    }
+    h += `<div class="gh"><span class="l">${dayName(ds)}<small>${dayMid(ds)}</small></span><span class="r"><span class="mini">${mini}</span>${status}</span></div>`;
+    for (const { it } of xs) {
+      shown++;
+      const at = doneAt(it, ds);
+      const pills = [];
+      if (isRepeating(it)) {
+        const n = (it.completions || []).filter(c => c <= ds).length;
+        if (n > 1) pills.push(`<span class="pill g">${n}ª vez</span>`);
+      }
+      if (!isRepeating(it) && it.start_date && it.start_date < ds) pills.push(`<span class="pill">${ic('repeat', 's12')}veio de ${relDay(it.start_date)}</span>`);
+      const meta = [catKey(it) ? `<span class="s">${catOf(it).n}</span>` : '', ...pills, perDay(it) ? `${countOn(it, ds)}× no dia` : ''].filter(Boolean);
+      h += `<div class="row done" data-id="${it.id}" data-ds="${ds}" style="--cc:${cc(it)}">
+        <button class="chk done" data-act="uncheck" aria-label="Reabrir">${CHECK}</button>
+        ${catIcon(catKey(it), 32)}
+        <div class="tt"><div class="t"><span class="x" style="text-decoration:none">${esc(it.title)}</span></div><div class="m">${meta.join('<span class="dot">·</span>') || 'sem categoria'}</div></div>
+        <div class="acts"><button class="ab txt" data-act="uncheck">${ic('undo', 's14')}Reabrir</button>${isRepeating(it) ? '' : `<button class="ab txt" data-act="again">${ic('repeat', 's14')}Repetir amanhã</button>`}</div>
+        <div class="when">${at ? `às ${at}` : ''}</div></div>`;
+    }
   }
-  root.innerHTML = `<div class="view done-view">${h}</div>`;
+  h += '</div>';
+  root.innerHTML = h;
+  const qi = $('done-q');
+  if (qi) qi.addEventListener('input', () => { S.doneQuery = qi.value; const pos = qi.selectionStart; renderDone(root); const n = $('done-q'); n.focus(); n.setSelectionRange(pos, pos); });
+}
+function donePanelHtml() {
+  const t = todayStr();
+  const ws = ymd(weekStart(new Date()));
+  const thisW = completionsIn(ws, t);
+  const lastW = completionsIn(shift(ws, -7), shift(t, -7));
+  const diff = thisW.length - lastW.length;
+  const mins = thisW.reduce((s, x) => s + durationOf(x.it), 0);
+  const d = new Date();
+  const first = new Date(d.getFullYear(), d.getMonth(), 1);
+  const lead = (first.getDay() + 7 - (S.prefs.weekStart ?? 1)) % 7;
+  const last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+  const counts = {};
+  for (const x of completionsIn(ymd(first), t)) counts[x.ds] = (counts[x.ds] || 0) + 1;
+  const mx = Math.max(1, ...Object.values(counts));
+  let heat = '';
+  for (let i = 0; i < lead; i++) heat += '<i class="pad"></i>';
+  for (let i = 1; i <= last; i++) {
+    const ds = ymd(new Date(d.getFullYear(), d.getMonth(), i));
+    const n = counts[ds] || 0;
+    const lv = n ? Math.min(4, Math.ceil(n / mx * 4)) : 0;
+    heat += `<i class="${ds > t ? 'fut' : lv ? 'l' + lv : ''}${ds === t ? ' today' : ''}" title="${dayShort(ds)} · ${n} feita${n === 1 ? '' : 's'}"></i>`;
+  }
+  const order = S.prefs.weekStart === 0 ? [0, 1, 2, 3, 4, 5, 6] : [1, 2, 3, 4, 5, 6, 0];
+  const { n: sN, days } = streak();
+  const dots = [...Array(7)].map((_, i) => { const ds = shift(t, i - 6); return `<i class="${days.has(ds) ? '' : ds === t ? 'n' : 'o'}"></i>`; }).join('');
+  const byCat = {};
+  for (const x of thisW) { const k = catKey(x.it) || '_'; byCat[k] = (byCat[k] || 0) + 1; }
+  const cmax = Math.max(1, ...Object.values(byCat));
+  const cats = Object.entries(byCat).sort((a, b) => b[1] - a[1]).map(([k, n]) => {
+    const c = CATS[k] || NO_CAT;
+    return `<div class="crr"><span class="nm"><i style="background:${c.c}"></i>${esc(c.n)}</span><span class="bar"><i style="width:${n / cmax * 100}%;background:${c.c}"></i></span><span class="v">${n}</span></div>`;
+  }).join('') || '<div class="crr"><span style="color:var(--ink-3)">Nada esta semana ainda</span></div>';
+  const all = completionsIn(shift(t, -56), t);
+  let ins = '';
+  if (all.length >= 10) {
+    const byDow = [0, 0, 0, 0, 0, 0, 0];
+    for (const x of all) byDow[parse(x.ds).getDay()]++;
+    const best = byDow.indexOf(Math.max(...byDow));
+    ins = `<div class="ins">${ic('sparkle')}<span>Você conclui mais na <b>${DOW_LONG[best]}</b>. Dá para deixar as tarefas maiores para esse dia.</span></div>`;
+  }
+  return `<div class="panel"><div class="ph"><div class="t">Seu ritmo</div><p>Sem metas, só para ver como a semana andou.</p></div>
+    <div class="pscroll">
+    <div class="big"><div><b>${thisW.length}</b><small>concluídas esta semana</small><span class="${diff > 0 ? 'up' : 'down'}">${diff ? `${diff > 0 ? '+' : ''}${diff} que a passada` : 'igual à passada'}</span></div><div><b>${mins ? `~${fmtDur(mins)}` : '—'}</b><small>de tarefas feitas</small><span class="down">${mins ? 'pelas estimativas' : 'sem estimativas'}</span></div></div>
+    <div class="blk"><h3>${cap(MONTHS[d.getMonth()])}<small>${Object.values(counts).reduce((a, b) => a + b, 0)} concluídas</small></h3><div class="wdl">${order.map(i => `<span>${DOW[i][0].toUpperCase()}</span>`).join('')}</div><div class="heat">${heat}</div></div>
+    <div class="blk"><h3>Sequência</h3><div class="streak"><span class="dts">${dots}</span><span class="x"><b>${sN ? plural(sN, 'dia seguido', 'dias seguidos') : 'Comece hoje'}</b><small>${sN ? 'concluindo pelo menos uma coisa' : 'conclua uma tarefa para começar'}</small></span></div></div>
+    <div class="blk"><h3>Por categoria<small>esta semana</small></h3><div class="cats">${cats}</div></div>
+    ${ins}</div></div>`;
 }
 
 /* ==========================================================
-   AJUSTES
+   AJUSTES (8a–d)
    ========================================================== */
 function renderSettings(root) {
-  const s = S.settings || { digestEnabled: true, digestMorningTime: '07:00', digestSplitTime: '14:00' };
-  const u = S.user || {};
+  const tab = S.settingsTab;
+  const cn = (k, icon, label) => `<button class="cn${tab === k ? ' on' : ''}" data-stab="${k}">${ic(icon)}${label}</button>`;
+  const body = tab === 'avisos' ? settingsAvisos() : tab === 'categorias' ? settingsCats() : tab === 'tarefas' ? settingsTasks() : settingsConta();
+  root.innerHTML = `<div class="cfg"><nav class="cnav"><h1>Ajustes</h1>${cn('avisos', 'bell', 'Avisos')}${cn('categorias', 'tag', 'Categorias')}${cn('tarefas', 'cal', 'Tarefas e dias')}${cn('conta', 'user', 'Conta')}</nav><div class="cbody"><div class="wrap">${body}</div></div></div>`;
+}
+const swBtn = (key, on, label) => `<button class="sw${on ? ' on' : ''}" data-pref-sw="${key}" role="switch" aria-checked="${!!on}" aria-label="${label}"></button>`;
+const chipsSel = (key, opts, cur) => `<div class="chips">${opts.map(([v, l]) => `<button class="${String(cur) === String(v) ? 'on' : ''}" data-pref="${key}" data-val="${v}">${l}</button>`).join('')}</div>`;
+/* onde os avisos chegam: all · push · email · none.
+   Quem desligou o resumo antes (digestEnabled falso) conta como sem email. */
+function notifyWhere() {
+  const m = S.prefs.notifyMode || 'all';
+  const mail = S.settings ? S.settings.digestEnabled !== false : true;
+  if (mail) return m;
+  return m === 'all' ? 'push' : m === 'email' ? 'none' : m;
+}
+const NOTIFY_OPTS = [
+  ['all', 'bell', 'No aparelho e por email', 'Aviso na hora + resumo de manhã e à tarde'],
+  ['push', 'device', 'Só no aparelho', 'Aviso na hora, sem email'],
+  ['email', 'mail', 'Só por email', 'Resumo de manhã e à tarde, sem notificação'],
+  ['none', 'bell-off', 'Em lugar nenhum', 'Eu abro o Calenday quando lembrar'],
+];
+function settingsAvisos() {
+  const s = S.settings || {};
+  const p = S.prefs;
+  const where = notifyWhere();
+  const dev = where === 'all' || where === 'push', mail = where === 'all' || where === 'email';
+  const email = (S.user && S.user.email) || '';
   const perm = typeof Notification !== 'undefined' ? Notification.permission : 'default';
-  const pushState = S.pushOn ? '<span class="on-pill"><i></i>Ativados</span>'
-    : perm === 'denied' ? '<span class="muted">Bloqueados no navegador</span>'
-    : `<button class="btn btn-sm btn-dark" data-act="push">Ativar</button>`;
-  const counts = Object.fromEntries(Object.keys(CATS).map(k => [k, S.items.filter(it => catKey(it) === k).length]));
-  const h = viewHead('Ajustes', '') + `
-  <div class="settings">
-    <section class="set-card">
-      <div class="set-me"><span class="av lg">${esc((u.username || 'V')[0].toUpperCase())}</span><div><b>${esc(u.username || '')}</b><small>${esc(u.email || 'sem email')}</small></div></div>
-    </section>
-    <h3>Avisos</h3>
-    <section class="set-card">
-      <div class="set-row"><div><b>Notificações neste aparelho</b><small>Push no horário de cada tarefa.</small></div>${pushState}</div>
-      <div class="set-row"><div><b>Resumo diário por email</b><small>Só chega quando há algo pendente.</small></div><button class="sw${s.digestEnabled ? ' on' : ''}" data-set="digestEnabled" aria-label="Resumo diário"><i></i></button></div>
-      <div class="set-row${s.digestEnabled ? '' : ' off'}"><div><b>Manhã</b></div><input type="time" class="time-in" data-set="digestMorningTime" value="${s.digestMorningTime}"></div>
-      <div class="set-row${s.digestEnabled ? '' : ' off'}"><div><b>Tarde</b></div><input type="time" class="time-in" data-set="digestSplitTime" value="${s.digestSplitTime}"></div>
-    </section>
-    <h3>Categorias</h3>
-    <section class="set-card">${Object.entries(CATS).map(([k, c]) => `<div class="set-row">${catIcon(k, 32)}<div><b>${c.n}</b></div><span class="muted">${counts[k] || 0}</span><i class="swatch" style="background:${c.c}"></i></div>`).join('')}</section>
-    <h3>Conta</h3>
-    <section class="set-card"><button class="set-row danger" data-act="logout"><div><b>Sair</b></div>${ic('out')}</button></section>
-  </div>`;
-  root.innerHTML = `<div class="view settings-view">${h}</div>`;
+  const push = S.pushOn ? `<span class="st"><i></i>Ativadas</span><button class="btn" data-act="push-test">Testar</button>`
+    : perm === 'denied' ? '<span class="st off"><i></i>Bloqueadas no navegador</span>'
+    : `<span class="st off"><i></i>Desligadas</span><button class="btn dark" data-act="push">Ativar</button>`;
+  const t = todayStr();
+  const pend = dayStats(t).list.filter(it => !isDone(it, t)).slice(0, 4);
+  const opts = NOTIFY_OPTS.map(([v, icon, b, sm]) => `<button class="dst${where === v ? ' on' : ''}" data-notify="${v}" role="radio" aria-checked="${where === v}"><span class="oi">${ic(icon)}</span><span class="ot"><b>${b}</b><small>${sm}</small></span><span class="rd"></span></button>`).join('');
+  const mailNote = !s.emailReady ? '<small class="warn">O servidor ainda não está configurado para mandar email. O resumo começa a chegar quando estiver.</small>'
+    : email ? `<small>O resumo chega em <b>${esc(email)}</b>.</small>` : '<small class="warn">Coloque um email para o resumo chegar.</small>';
+  return `<h2 class="chh">Avisos</h2><p class="csub">Quando e como o Calenday te chama: só quando tem algo que você precisa saber agora.</p>
+    <div class="grp"><h3>Onde os avisos chegam</h3><div class="dsts" role="radiogroup" aria-label="Onde os avisos chegam">${opts}</div>
+    ${mail ? `<div class="box" style="margin-top:14px"><div class="sit"><div class="tx"><b>Email dos avisos</b>${mailNote}</div><div class="rr"><input class="inp" id="notify-email" type="email" value="${esc(email)}" placeholder="voce@email.com" autocomplete="email"><button class="btn" data-act="mail-test"${s.emailReady && email ? '' : ' disabled'}>Enviar teste</button></div></div></div>` : ''}</div>
+    ${dev ? `<div class="grp"><h3>Neste aparelho</h3><div class="box">
+      <div class="sit"><div class="tx"><b>Notificações no navegador</b><small>Chegam mesmo com o app fechado. Dá para concluir ou passar para amanhã direto no aviso.</small></div><div class="rr">${push}</div></div>
+      <div class="sit"><div class="tx"><b>Avisar antes</b><small>Para compromissos com horário. Prazos avisam com tempo de fazer e de novo na hora. Nada avisa no momento em que você cria ou muda a tarefa.</small></div>${chipsSel('remindBefore', [[0, 'Na hora'], [10, '10 min'], [30, '30 min'], [60, '1h']], p.remindBefore)}</div>
+      <div class="sit"><div class="tx"><b>Insistir até concluir</b><small>Nas tarefas novas, repete o aviso a cada 30 min até você concluir, só entre o início e o fim do seu dia. Dá para mudar em cada tarefa.</small></div>${swBtn('nagDefault', p.nagDefault, 'Insistir')}</div>
+    </div></div>` : ''}
+    ${mail ? `<div class="grp"><h3>Resumo por email</h3><div class="box">
+      <div class="sit"><div class="tx"><b>Manhã</b><small>O que falta até a tarde, com o que veio de ontem.</small></div><label class="tin"><input type="time" data-set="digestMorningTime" value="${s.digestMorningTime || '07:00'}">${ic('clock')}</label></div>
+      <div class="sit"><div class="tx"><b>Tarde</b><small>O resto do dia, a partir deste horário.</small></div><label class="tin"><input type="time" data-set="digestSplitTime" value="${s.digestSplitTime || '14:00'}">${ic('clock')}</label></div>
+    </div>
+    <div class="mail"><div class="mh"><span><b>Seu dia · ${dayMid(t)}</b> · resumo da manhã</span><a href="/api/settings/email-preview/digest" target="_blank" rel="noopener">Ver o email completo</a></div><div class="mb">
+      <div style="font-weight:600">${pend.length ? `Bom dia. Hoje tem ${plural(pend.length, 'coisa', 'coisas')}.` : 'Nada pendente: hoje o email não seria enviado.'}</div>
+      ${pend.map(it => `<div class="mr"><i style="background:${cc(it)}"></i>${esc(it.title)}<small>${it.time || (durationOf(it) ? '~' + fmtDur(durationOf(it)) : '')}</small></div>`).join('')}
+    </div></div></div>` : ''}
+    ${where === 'none' ? '<p class="csub" style="margin-top:-12px">Nenhum aviso vai sair. Suas tarefas continuam aqui quando você abrir.</p>' : ''}`;
+}
+function settingsCats() {
+  const keys = catList();
+  const counts = Object.fromEntries(keys.map(k => [k, S.items.filter(it => catKey(it) === k).length]));
+  const rows = keys.map(k => {
+    const c = CATS[k];
+    const open = S.catEdit === k;
+    const row = `<button class="ccr${open ? ' sel' : ''}" data-catedit="${k}" draggable="true" data-catdrag="${k}"><span class="gp">${ic('grip')}</span>${catIcon(k, 36)}<span class="nm">${esc(c.n)}<small>${tarefas(counts[k] || 0)}</small></span><span class="sw2" style="background:${c.c}"></span><span class="more">${ic(open ? 'up' : 'more', 's14')}</span></button>`;
+    if (!open) return row;
+    return row + `<div class="ced"><span class="k">Nome</span><input class="inp" id="cat-name" value="${esc(c.n)}" maxlength="30">
+      <span class="k">Cor</span><div class="palc">${CAT_COLORS.map(col => `<button class="${col === c.c ? 'on' : ''}" data-catcolor="${col}" style="background:${col};color:${col}" aria-label="Cor"></button>`).join('')}</div>
+      <span class="k">Ícone</span><div class="slots" style="--cc:${c.c}">${CAT_ICONS.map(icn => `<button class="slot${icn === c.icon ? ' on' : ''}" data-caticon="${icn}"><img src="/icons/categorias/${icn}.png" alt=""></button>`).join('')}</div>
+      <div class="eda"><button class="del" data-act="cat-del">Apagar categoria</button><small>${counts[k] ? `as ${tarefas(counts[k])} ficam sem categoria` : 'nenhuma tarefa usa esta categoria'}</small></div></div>`;
+  }).join('');
+  return `<h2 class="chh">Categorias</h2><p class="csub">Arraste para mudar a ordem. A ordem vale para a sidebar e para o anel da Nova tarefa.</p>
+    <div class="grp"><div class="box">${rows}${keys.length < 20 ? `<button class="addc" data-act="cat-add">${ic('plus')}Nova categoria</button>` : ''}</div></div>`;
+}
+function settingsTasks() {
+  const p = S.prefs;
+  return `<h2 class="chh">Tarefas e dias</h2><p class="csub">Como o Calenday lida com o que sobra e como os dias aparecem.</p>
+    <div class="grp"><h3>O que não deu tempo</h3><div class="box">
+      <div class="sit"><div class="tx"><b>Tarefa sem prazo que sobrou</b><small>Só o que tem hora ou prazo fica preso. O resto anda sozinho.</small></div>${chipsSel('rollover', [['tomorrow', 'Vai para amanhã'], ['undated', 'Vai para Sem data']], p.rollover)}</div>
+      <div class="sit"><div class="tx"><b>Mostrar de onde veio</b><small>Uma etiqueta "veio de ontem" na tarefa que passou.</small></div>${swBtn('showOrigin', p.showOrigin, 'Mostrar de onde veio')}</div>
+      <div class="sit"><div class="tx"><b>Prazo vencido</b><small>Tarefa com prazo fica no dia e avisa até você resolver.</small></div><span class="st">sempre</span></div>
+    </div></div>
+    <div class="grp"><h3>Nova tarefa</h3><div class="box">
+      <div class="sit"><div class="tx"><b>Dia padrão</b><small>Onde a tarefa cai quando você não escolhe um dia.</small></div>${chipsSel('defaultDay', [['today', 'Hoje'], ['none', 'Sem data']], p.defaultDay)}</div>
+      <div class="sit"><div class="tx"><b>Duração</b><small>Fica vazia até você dizer. Tarefa sem tempo estica no que sobrar.</small></div><span class="st off">sem tempo</span></div>
+    </div></div>
+    <div class="grp"><h3>Calendário</h3><div class="box">
+      <div class="sit"><div class="tx"><b>Semana começa em</b></div>${chipsSel('weekStart', [[1, 'Segunda'], [0, 'Domingo']], p.weekStart)}</div>
+      <div class="sit"><div class="tx"><b>Fim de semana na Semana</b><small>Desligado, a Semana mostra só os dias úteis.</small></div>${swBtn('showWeekend', p.showWeekend, 'Fim de semana')}</div>
+      <div class="sit"><div class="tx"><b>Linha do tempo do Dia</b><small>Horas que aparecem no Dia e no cálculo de tempo livre.</small></div><div class="rr"><label class="tin"><input type="time" data-pref-time="tlStart" value="${p.tlStart}"></label>${ic('arrow')}<label class="tin"><input type="time" data-pref-time="tlEnd" value="${p.tlEnd}"></label></div></div>
+    </div></div>`;
+}
+function settingsConta() {
+  const u = S.user || {};
+  const since = u.created_at ? fromSql(u.created_at) : null;
+  return `<h2 class="chh">Conta</h2><p class="csub">Seus dados ficam só com você.</p>
+    <div class="acct"><span class="av">${esc((u.username || 'V')[0].toUpperCase())}</span><div><b>${esc(u.username || '')}</b><small>${since ? `no Calenday desde ${MONTHS[since.getMonth()]} de ${since.getFullYear()}` : ''}</small></div></div>
+    <div class="grp"><h3>Dados</h3><div class="box">
+      <div class="sit"><div class="tx"><b>Usuário</b></div><input class="inp" id="acc-user" value="${esc(u.username || '')}" maxlength="40" autocomplete="username"></div>
+      <div class="sit"><div class="tx"><b>Email</b><small>Para o resumo diário.</small></div><input class="inp" id="acc-email" type="email" value="${esc(u.email || '')}" placeholder="voce@email.com" autocomplete="email"></div>
+      <div class="sit"><div class="tx"></div><button class="btn dark" data-act="acc-save">Salvar</button></div>
+    </div></div>
+    <div class="grp"><h3>Segurança</h3><div class="box">
+      <div class="sit"><div class="tx"><b>Senha</b><small>Pelo menos 6 caracteres.</small></div><button class="btn" data-act="pass">Trocar senha</button></div>
+      <div class="sit"><div class="tx"><b>Sair deste aparelho</b></div><button class="btn" data-act="logout">${ic('out', 's14')}Sair</button></div>
+      <div class="sit"><div class="tx"><b>Apagar conta</b><small>Apaga todas as tarefas, notas e fotos. Não tem volta.</small></div><button class="btn red" data-act="acc-del">Apagar conta</button></div>
+    </div></div>`;
+}
+
+/* ==========================================================
+   DETALHE (13a)
+   ========================================================== */
+const VIEW_NAME = { list: 'Lista', day: 'Dia', week: 'Semana', month: 'Mês', undated: 'Sem data', done: 'Concluídas', settings: 'Ajustes' };
+function historyHtml(it) {
+  const r = it.repeat;
+  const t = todayStr();
+  const comps = new Set(it.completions || []);
+  const cells = [];
+  if (r === 'monthly' || r === 'yearly') {
+    const base = parse(it.start_date);
+    for (let i = -5; i <= 1; i++) {
+      const now = new Date();
+      const day = r === 'monthly' ? new Date(now.getFullYear(), now.getMonth() + i, 1) : new Date(now.getFullYear() + i, base.getMonth(), 1);
+      const key = ymd(day);
+      const ok = [...comps].some(c => r === 'monthly' ? c.slice(0, 7) === key.slice(0, 7) : c.slice(0, 4) === key.slice(0, 4));
+      cells.push({ label: r === 'monthly' ? MON[day.getMonth()] : String(day.getFullYear()), ok, now: i === 0, fut: i > 0, miss: i < 0 && !ok && key >= it.start_date.slice(0, 8) + '01' });
+    }
+  } else if (r === 'weekly' || r === 'xweek' || Recurrence.daysOf(r)) {
+    const ws0 = weekStart(new Date());
+    const need = r === 'xweek' ? (it.target || 1) : Recurrence.daysOf(r) ? Recurrence.daysOf(r).length : 1;
+    for (let i = -5; i <= 1; i++) {
+      const wsd = ymd(addDays(ws0, i * 7));
+      const n = [...comps].filter(c => c >= wsd && c <= shift(wsd, 6)).length;
+      cells.push({ label: `${parse(wsd).getDate()} ${MON[parse(wsd).getMonth()]}`, ok: n >= need, now: i === 0, fut: i > 0, miss: i < 0 && n < need && shift(wsd, 6) >= it.start_date });
+    }
+  } else {
+    for (let i = -5; i <= 1; i++) {
+      const d = shift(t, i);
+      const ok = perDay(it) ? countOn(it, d) >= perDay(it) : comps.has(d);
+      cells.push({ label: i === 0 ? 'hoje' : DOW[parse(d).getDay()], ok, now: i === 0, fut: i > 0, miss: i < 0 && occursOn(it, d) && !ok });
+    }
+  }
+  const past = cells.filter(c => !c.fut);
+  return `<div class="sec"><div class="sech"><span class="l">Histórico<em>${past.filter(c => c.ok).length} de ${past.length}</em></span><small>${repeatKind(it)}</small></div>
+    <div class="months">${cells.map(c => `<div class="mo${c.ok ? ' ok' : ''}${c.now ? ' now' : ''}${c.fut ? ' fut' : ''}${c.miss ? ' miss' : ''}"><i>${c.ok ? CHECK : ''}</i>${c.label}</div>`).join('')}</div></div>`;
+}
+function relStamp(d) {
+  const ds = ymd(d), t = todayStr();
+  if (ds === t) return `hoje, ${hhmm(d)}`;
+  if (ds === shift(t, -1)) return `ontem, ${hhmm(d)}`;
+  return `${d.getDate()} ${MON[d.getMonth()]}`;
+}
+function activityHtml(it) {
+  const rows = [];
+  const c = fromSql(it.created_at);
+  if (c) rows.push({ at: c, html: `<i></i><span>Criada${it.start_date ? '' : ' em <b>Sem data</b>'}</span><small>${relStamp(c)}</small>` });
+  for (const ds of (it.completions || []).slice().sort().reverse().slice(0, 4)) {
+    const s = it.done_at && it.done_at[ds] ? fromSql(it.done_at[ds]) : parse(ds);
+    rows.push({ at: s, html: `<i class="g"></i><span><b>Concluída</b>${isRepeating(it) ? ` · ${dayShort(ds)}` : ''}</span><small>${relStamp(s)}</small>` });
+  }
+  rows.sort((a, b) => b.at - a.at);
+  return `<div class="sec"><div class="sech"><span class="l">Atividade</span></div><div class="act">${rows.map(r => `<div class="ai">${r.html}</div>`).join('')}</div></div>`;
+}
+function detailProps(it, ds) {
+  const t = todayStr();
+  const c = catOf(it);
+  const r = ds === t ? rolled(it) : null;
+  const P = (icon, label, v, act) => `<div class="k">${ic(icon, 's14')}${label}</div><button class="v${v.empty ? ' empty-v' : ''}" data-dact="${act}">${v.html}</button>`;
+  let dia;
+  if (isUndated(it)) dia = { html: `Sem data <small>· ${HORIZON[horizonOf(it)].toLowerCase()}</small>` };
+  else {
+    const base = r ? t : (ds && occursOn(it, ds) ? ds : it.start_date);
+    const timed = it.time && (it.kind === 'event' || it.end_time);
+    dia = { html: `${dayName(base)} <small>${dayShort(base)}${isMulti(it) && it.kind === 'event' ? ` – ${dayShort(it.end_date)}` : ''} · ${timed ? `${it.time}${it.end_time ? ` – ${it.end_time}` : ''}` : 'sem hora marcada'}</small>${r ? ` <span class="pill${r.deadline ? ' r' : ''}">${r.deadline ? 'venceu' : 'veio de'} ${relDay(r.from)}</span>` : ''}` };
+  }
+  let second;
+  if (it.kind === 'event' || (it.time && it.end_time)) {
+    second = P('clock', 'Horário', it.time ? { html: `${it.time}${it.end_time ? ` – ${it.end_time}` : ''} <small>${it.end_time ? fmtDur(toMin(it.end_time) - toMin(it.time)) : ''}</small>` } : { html: 'Sem horário', empty: true }, 'time');
+  } else if (hasTimeDue(it)) {
+    const left = ds === t ? toMin(it.time) - nowMin() : null;
+    second = P('flag', 'Prazo', { html: `<span class="tag" style="background:${c.t};color:${c.c}">até ${it.time}</span>${left != null && !isDone(it, ds) ? ` <small>${left > 0 ? `faltam ${fmtDur(left)}` : 'venceu'}</small>` : ''}` }, 'due');
+  } else if (hasDateDue(it)) {
+    const left = diffDays(t, it.end_date);
+    second = P('flag', 'Prazo', { html: `<span class="tag" style="background:var(--red-t);color:var(--red)">${left === 0 ? 'hoje' : left === 1 ? 'amanhã' : left > 1 && left < 7 ? DOW_LONG[parse(it.end_date).getDay()] : dayShort(it.end_date)}</span> <small>${left > 1 ? `faltam ${plural(left, 'dia', 'dias')}` : left === 1 ? 'falta 1 dia' : left === 0 ? 'vence hoje' : 'venceu'}</small>` }, 'due');
+  } else {
+    second = P('flag', 'Prazo', { html: 'Sem prazo', empty: true }, 'due');
+  }
+  const d = durationOf(it);
+  const dur = d ? { html: `~${fmtDur(d)} <small>estimativa, pode esticar</small>` } : { html: 'Sem tempo', empty: true };
+  const rep = isRepeating(it) ? { html: `${repeatLabel(it)} <small>${repeatKind(it)}</small>` } : { html: 'Não repete', empty: true };
+  const cat = catKey(it) ? { html: `<span class="tag" style="background:var(--side)"><i style="background:${c.c}"></i>${esc(c.n)}</span>` } : { html: 'Nenhuma', empty: true };
+  const fail = it.nag ? { html: 'Insiste a cada 30 min <small>· até concluir</small>' }
+    : hasDue(it) ? { html: 'Fica e avisa <small>· tem prazo real</small>' }
+    : isRepeating(it) ? { html: 'Volta na próxima vez <small>· sem cobrança</small>' }
+    : isUndated(it) ? { html: 'Fica em Sem data <small>· nada atrasa aqui</small>' }
+    : it.kind === 'event' ? { html: 'Fica no dia <small>· compromisso com hora</small>' }
+    : S.prefs.rollover === 'undated' ? { html: 'Vai para Sem data <small>· sem aviso de atraso</small>' } : { html: 'Passa para amanhã <small>· sem aviso de atraso</small>' };
+  return `<div class="props">${P('cal', 'Dia', dia, 'day')}${second}${P('hourglass', 'Duração', dur, 'dur')}${P('repeat', 'Repete', rep, 'repeat')}${P('tag', 'Categoria', cat, 'cat')}${P('bell', 'Se não der', fail, 'nag')}</div>`;
+}
+function checklistHtml(it) {
+  const todos = todosOf(it);
+  const dn = todos.filter(b => b.done).length;
+  return `<div class="sech"><span class="l">Checklist${todos.length ? `<em>${dn} de ${todos.length}</em>` : ''}</span>${todos.length ? `<span class="prog"><i style="width:${dn / todos.length * 100}%"></i></span>` : ''}</div>
+    <div class="cl">${todos.map((b, i) => `<div class="ci${b.done ? ' d' : ''}" data-todo="${i}"><button class="chk${b.done ? ' done' : ''}" data-tact="toggle" aria-label="Marcar">${CHECK}</button><span class="x" contenteditable="true" spellcheck="false">${esc(b.text)}</span><button class="rm" data-tact="rm" aria-label="Remover">${ic('x', 's12')}</button></div>`).join('')}
+      <div class="ci new"><span class="plus">${ic('plus', 's14')}</span><input id="todo-new" placeholder="Adicionar item" maxlength="200"><kbd>↵</kbd></div></div>`;
 }

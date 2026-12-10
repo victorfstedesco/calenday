@@ -35,6 +35,9 @@ app.use('/api/auth', authRoutes);
 app.use('/api/items', itemRoutes);
 app.use('/api/push', pushRoutes);
 app.use('/api/settings', settingsRoutes);
+// links de ação dos emails e página de nova senha
+app.use('/e', require('./routes/email'));
+app.get('/senha/:token', (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
 
 // Erros de upload (tamanho, tipo de arquivo) viram JSON em vez de HTML
 app.use((err, req, res, next) => {
@@ -47,5 +50,7 @@ app.use((err, req, res, next) => {
 
 app.listen(PORT, () => {
   console.log('Servidor na porta ' + PORT);
-  notifier.start();
+  // NOTIFIER=off: sobe sem mandar avisos (teste lado a lado com o app no ar)
+  if (process.env.NOTIFIER !== 'off') notifier.start();
+  else console.log('Notificador desligado (NOTIFIER=off)');
 });

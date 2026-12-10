@@ -12,7 +12,13 @@
     weekdays: 'De segunda a sexta',
     weekly:   'Toda semana',
     monthly:  'Todo mês',
+    yearly:   'Todo ano',
+    xweek:    'N× por semana',
   };
+  /* dias fixos da semana: "days:1,3,5" (0 = domingo) */
+  const DAYS_RE = /^days:[0-6](,[0-6]){0,6}$/;
+  const isValid = rep => Object.prototype.hasOwnProperty.call(REPEATS, rep) || DAYS_RE.test(rep || '');
+  const daysOf = rep => DAYS_RE.test(rep || '') ? rep.slice(5).split(',').map(Number) : null;
 
   const PRIORITIES = {
     2: { label: 'Alta',   short: 'ALTA' },
@@ -34,7 +40,13 @@
     if (dateStr < item.start_date) return false;
     const d = parse(dateStr), s = parse(item.start_date);
 
-    if (rep === 'daily') return true;
+    if (rep === 'daily' || rep === 'xweek') return true;
+    const days = daysOf(rep);
+    if (days) return days.includes(d.getDay());
+    if (rep === 'yearly') {
+      const lastDay = new Date(d.getFullYear(), s.getMonth() + 1, 0).getDate();
+      return d.getMonth() === s.getMonth() && d.getDate() === Math.min(s.getDate(), lastDay);
+    }
     if (rep === 'weekdays') { const w = d.getDay(); return w >= 1 && w <= 5; }
     if (rep === 'weekly') return d.getDay() === s.getDay();
     if (rep === 'monthly') {
@@ -78,5 +90,5 @@
 
   function repeatLabel(rep) { return REPEATS[rep] || REPEATS.none; }
 
-  return { REPEATS, PRIORITIES, occursOn, occurrencesBetween, nextOccurrence, repeatLabel, ymd, parse, addDays };
+  return { REPEATS, isValid, daysOf, PRIORITIES, occursOn, occurrencesBetween, nextOccurrence, repeatLabel, ymd, parse, addDays };
 });

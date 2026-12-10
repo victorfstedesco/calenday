@@ -380,7 +380,13 @@ document.addEventListener('keydown', e => {
 function ntKeys(e, typing) {
   const inTitle = e.target === $('nt-title');
   if (e.key === 'Escape') { e.preventDefault(); if (NT.ring) return NT.ring.sub ? (NT.ring.sub = null, paintRing()) : closeRing(); return closeNew(true); }
+  if (e.target === $('nt-until-in')) {
+    if (e.key === 'Enter') { e.preventDefault(); NT.dueTime = normTime(e.target.value); return closeRing(); }
+    if (e.key === 'Backspace' && !e.target.value) { e.preventDefault(); return e.target.blur(); }
+    return;
+  }
   if (NT.ring) {
+    if (e.key === '0' && !inTitle && NT.ring.field === 'due' && !NT.ring.sub) { e.preventDefault(); return pickSlot(8); }
     if (/^[1-9]$/.test(e.key) && !inTitle) { e.preventDefault(); return pickSlot(Number(e.key)); }
     if (e.key === 'Backspace' && !inTitle && NT.ring.field === 'due' && !NT.ring.sub) { e.preventDefault(); return popDueStep(); }
     if (e.key === 'Enter') { e.preventDefault(); return closeRing(); }
@@ -622,6 +628,8 @@ $('nt-drawer').addEventListener('click', e => {
   if (NT.sec === 'time') setTimeout(() => $('nt-start').focus(), 60);
   if (NT.sec === 'note') setTimeout(() => { const t = $('nt-editor').querySelector('[contenteditable]'); t && t.focus(); }, 60);
 });
+$('nt-until-in').addEventListener('input', e => { if (/^\d{4}$/.test(e.target.value)) e.target.value = normTime(e.target.value) || e.target.value; NT.dueTime = e.target.value; NT.ring ? paintRing() : paintNT(); });
+$('nt-until-in').addEventListener('blur', e => { const v = normTime(e.target.value); e.target.value = v; NT.dueTime = v; paintNT(); });
 ['nt-start', 'nt-end'].forEach(id => {
   $(id).addEventListener('input', paintNT);
   $(id).addEventListener('blur', () => { const v = normTime($(id).value); if (v) $(id).value = v; paintNT(); });

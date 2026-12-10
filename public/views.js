@@ -347,7 +347,7 @@ function timelineHtml(ds, list) {
   const m0 = h0 * 60, span = Math.max(60, (h1 - h0) * 60);
   const pct = m => Math.max(0, Math.min(100, (m - m0) / span * 100));
   let h = '';
-  const stepH = span > 12 * 60 ? 2 : 1;
+  const stepH = span > 12 * 60 && innerWidth < 1400 ? 2 : 1; // Cape 7a: uma marca por hora no desktop
   for (let hr = h0; hr <= h1; hr += stepH) h += `<span class="hr" style="left:${pct(hr * 60)}%">${pad(hr % 24)}</span><span class="vl" style="left:${pct(hr * 60)}%"></span>`;
   const blocks = blocksOf(list);
   const lanes = [];
@@ -494,7 +494,9 @@ function renderWeek(root) {
     const dn = list.filter(it => isDone(it, ds)).length;
     const past = ds < t, isT = ds === t, wk = d.getDay() === 0 || d.getDay() === 6;
     const cnt = !list.length ? '<span class="cnt">livre</span>' : past ? `<span class="cnt${dn === list.length ? ' g' : ''}">${dn}/${list.length}</span>` : `<span class="cnt">${isT ? `${dn}/${list.length}` : list.length}</span>`;
-    const load = list.slice(0, 8).map(it => `<i style="flex:1;background:${cc(it)};opacity:${isDone(it, ds) ? .35 : 1}"></i>`).join('');
+    /* Cape 2a: dia que passou mostra só o quanto foi feito, em verde */
+    const load = past ? (list.length ? `<i style="flex:${dn};background:var(--saude);opacity:.6"></i><i style="flex:${list.length - dn}"></i>` : '')
+      : list.slice(0, 8).map(it => `<i style="flex:1;background:${cc(it)};opacity:${isDone(it, ds) ? .35 : 1}"></i>`).join('');
     let items = '';
     if (past) {
       const doneL = list.filter(it => isDone(it, ds));
@@ -507,7 +509,7 @@ function renderWeek(root) {
       items += `<button class="addd" data-new data-day="${ds}">${ic('plus', 's12')}Adicionar</button>`;
     }
     h += `<div class="col${isT ? ' today' : ''}${past ? ' past' : ''}${wk ? ' wknd' : ''}" data-drop="${ds}">
-      <div class="wdh" data-go="day" data-day="${ds}"><div class="r1"><span class="dname"><small>${DOW[d.getDay()]}</small><b>${d.getDate()}</b></span>${cnt}</div><div class="wload">${load}</div></div>
+      <div class="wdh" data-go="day" data-day="${ds}"><div class="r1"><span class="dname"><small>${isT ? 'hoje' : DOW[d.getDay()]}</small><b>${d.getDate()}</b></span>${cnt}</div><div class="wload">${load}</div></div>
       <div class="items">${items}</div></div>`;
   });
   h += '</div>';
@@ -592,8 +594,8 @@ function renderMonth(root) {
     }
     const wk = d.getDay() === 0 || d.getDay() === 6;
     h += `<div class="c${out ? ' out' : ''}${past ? ' past' : ''}${wk ? ' we' : ''}${ds === t ? ' today' : ''}${ds === S.day ? ' sel' : ''}" data-mday="${ds}" data-drop="${ds}">
-      <div class="ch"><span class="l"><span class="num">${d.getDate()}</span>${hol ? `<span class="hol">${hol}</span>` : ''}</span>${list.length && !(past && dn === list.length) ? `<span class="meta">${past ? `${dn}/${list.length}` : list.length}</span>` : ''}</div>
-      ${list.length ? `<div class="ld">${load}</div>` : ''}${items}</div>`;
+      <div class="ch"><span class="l"><span class="num">${d.getDate()}</span>${hol ? `<span class="hol">${hol}</span>` : ''}</span>${list.length ? `<span class="meta">${past || ds === t ? `${dn}/${list.length}` : list.length}</span>` : ''}</div>
+      ${list.length && !past ? `<div class="ld">${load}</div>` : ''}${items}</div>`; /* Cape 3a: dia que passou só conta */
   }
   h += '</div>';
   root.innerHTML = h;
@@ -667,7 +669,7 @@ function renderUndated(root) {
   const light = ahead[0] && ahead[0].ds;
   const sunday = ymd(addDays(weekStart(new Date()), 6));
   const monthEnd = ymd(new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0));
-  let h = `<header class="top"><div><h1>Sem data<em>${tarefas(g.all.length)}${total ? ` · ~${fmtDur(total)} no total` : ''}</em></h1><p>Coisas para fazer quando der. Nada aqui atrasa.</p></div><div class="r">${searchBox()}${primaryBtn('none')}</div></header>`;
+  let h = `<header class="top"><div><h1>Sem data<em>${tarefas(g.all.length)}${total ? ` · ~${fmtDur(total)} no total` : ''}</em></h1><p>Nada aqui vence. Dê um dia quando fizer sentido, ou deixe para algum dia.</p></div><div class="r">${searchBox()}${primaryBtn('none')}</div></header>`;
   h += `<div class="fr">${seg([['all', 'Todas', g.all.length], ['quick', 'Rapidinhas', g.all.filter(it => durationOf(it) && durationOf(it) <= 15).length], ['week', 'Esta semana', g.week.length], ['month', 'Este mês', g.month.length], ['someday', 'Algum dia', g.someday.length]], S.undatedFilter, 'ufilter')}<div class="tools">${catTool()}<button class="${S.undatedSort === 'dur' ? 'on' : ''}" data-act="dur-sort">${ic('hourglass', 's14')}Duração</button></div></div>`;
   h += '<div class="scroll">';
   const groups = [['week', 'Esta semana', `até ${dayShort(sunday)}`], ['month', 'Este mês', `até ${dayShort(monthEnd)}`], ['someday', 'Algum dia', '']];
@@ -696,13 +698,14 @@ function undatedPanelHtml() {
   const rows = nextDays(14).map(({ ds, n }) => {
     const d = parse(ds);
     const list = itemsOn(ds);
-    const bars = [...Array(8)].map((_, i) => list[i] ? `<i style="background:${cc(list[i])};opacity:${isDone(list[i], ds) ? .35 : 1}"></i>` : '<i class="em"></i>').join('');
+    /* Cape 4a: uma marca por tarefa, sem casas vazias */
+    const bars = list.length ? list.slice(0, 8).map(it => `<i style="background:${cc(it)};opacity:${isDone(it, ds) ? .35 : 1}"></i>`).join('') : '<i class="em"></i>';
     const wk = d.getDay() === 0 || d.getDay() === 6;
-    return `<button class="dd${ds === t ? ' today' : ''}${n <= 1 ? ' light' : ''}${wk ? ' we' : ''}" data-drop="${ds}" data-go="day" data-day="${ds}"><span class="w"><small>${ds === shift(t, 1) ? 'amanhã' : DOW_LONG[d.getDay()]}</small><b>${d.getDate()} ${MON[d.getMonth()]}</b></span><span class="bar">${bars}</span><span class="cc2">${n === 0 ? 'livre' : n === 1 ? 'leve · 1' : tarefas(n)}</span></button>`;
+    return `<button class="dd${ds === t ? ' today' : ''}${n === 0 ? ' free' : ''}${wk ? ' we' : ''}" data-drop="${ds}" data-go="day" data-day="${ds}"><span class="w"><small>${DOW[d.getDay()]}</small><b>${d.getDate()}</b></span><span class="bar">${bars}</span><span class="cc2">${n === 0 ? 'livre' : n >= 5 ? `${n} · cheio` : n}</span></button>`;
   }).join('');
-  return `<div class="panel"><div class="ph"><div class="t">Próximos dias</div><p>Arraste uma tarefa para o dia. A barra mostra o quanto o dia já tem.</p></div>
+  return `<div class="panel"><div class="ph"><div class="t">Próximos dias</div><p>Arraste uma ou várias tarefas para um dia. A barra mostra quanto ele já tem.</p></div>
     <div class="dlist">${rows}</div>
-    <div class="keys"><span><kbd>D</kbd>dar um dia</span><span><kbd>H</kbd>horizonte</span><span><kbd>X</kbd>concluir</span></div></div>`;
+    <div class="keys"><span><kbd>D</kbd>dar um dia</span><span><kbd>H</kbd>mudar horizonte</span><span><kbd>X</kbd>concluir</span></div></div>`;
 }
 
 /* ==========================================================
@@ -722,9 +725,9 @@ function renderDone(root) {
   const q = normTxt(S.doneQuery);
   const list = completionsIn(from, t).filter(x => (!S.cat || catKey(x.it) === S.cat) && (!S.donePrio || x.it.priority === 2) && (!q || normTxt(x.it.title).includes(q)));
   const weekN = completionsIn(ws, t).length;
-  let h = `<header class="top"><div><h1>Concluídas<em>${weekN} esta semana</em></h1><p>O que já saiu da frente. Dá para reabrir ou repetir.</p></div>
+  let h = `<header class="top"><div><h1>Concluídas<em>${weekN} esta semana</em></h1><p>O que você já tirou da frente. Dá para reabrir qualquer uma.</p></div>
     <div class="r"><label class="search" style="width:220px"><span>${ic('search', 's14')}<input id="done-q" placeholder="Buscar nas concluídas" value="${esc(S.doneQuery || '')}"></span></label></div></header>`;
-  h += `<div class="fr">${seg([['week', 'Esta semana'], ['month', 'Este mês'], ['all', 'Tudo']], S.doneRange, 'drange')}<div class="tools">${catTool()}<button class="${S.donePrio ? 'on' : ''}" data-act="done-prio">${ic('flag', 's14')}Só principais</button></div></div>`;
+  h += `<div class="fr">${seg([['week', 'Esta semana', weekN], ['month', 'Este mês', completionsIn(ms, t).length], ['all', 'Tudo', completionsIn('0000-01-01', t).length]], S.doneRange, 'drange')}<div class="tools">${catTool()}<button class="${S.donePrio ? 'on' : ''}" data-act="done-prio">${ic('flag', 's14')}Só principais</button></div></div>`;
   h += '<div class="scroll">';
   const byDay = new Map();
   for (const x of list) { if (!byDay.has(x.ds)) byDay.set(x.ds, []); byDay.get(x.ds).push(x); }
@@ -806,10 +809,10 @@ function donePanelHtml() {
     const best = byDow.indexOf(Math.max(...byDow));
     ins = `<div class="ins">${ic('sparkle')}<span>Você conclui mais na <b>${DOW_LONG[best]}</b>. Dá para deixar as tarefas maiores para esse dia.</span></div>`;
   }
-  return `<div class="panel"><div class="ph"><div class="t">Seu ritmo</div><p>Sem metas, só para ver como a semana andou.</p></div>
+  return `<div class="panel"><div class="ph"><div class="t">Seu ritmo</div><p>Sem placar: só para você enxergar a semana.</p></div>
     <div class="pscroll">
-    <div class="big"><div><b>${thisW.length}</b><small>concluídas esta semana</small><span class="${diff > 0 ? 'up' : 'down'}">${diff ? `${diff > 0 ? '+' : ''}${diff} que a passada` : 'igual à passada'}</span></div><div><b>${mins ? `~${fmtDur(mins)}` : '—'}</b><small>de tarefas feitas</small><span class="down">${mins ? 'pelas estimativas' : 'sem estimativas'}</span></div></div>
-    <div class="blk"><h3>${cap(MONTHS[d.getMonth()])}<small>${Object.values(counts).reduce((a, b) => a + b, 0)} concluídas</small></h3><div class="wdl">${order.map(i => `<span>${DOW[i][0].toUpperCase()}</span>`).join('')}</div><div class="heat">${heat}</div></div>
+    <div class="big"><div><b>${thisW.length}</b><small>concluídas esta semana</small><span class="${diff > 0 ? 'up' : 'down'}">${diff ? `${diff > 0 ? '+' : ''}${diff} que a passada` : 'igual à passada'}</span></div><div><b>${mins ? `~${fmtDur(mins)}` : '—'}</b><small>de tarefas feitas</small><span class="down">${mins ? 'estimativa somada' : 'sem estimativas'}</span></div></div>
+    <div class="blk"><h3>${cap(MONTHS[d.getMonth()])}<small>cada quadrado é um dia</small></h3><div class="wdl">${order.map(i => `<span>${DOW[i][0]}</span>`).join('')}</div><div class="heat">${heat}</div></div>
     <div class="blk"><h3>Sequência</h3><div class="streak"><span class="dts">${dots}</span><span class="x"><b>${sN ? plural(sN, 'dia seguido', 'dias seguidos') : 'Comece hoje'}</b><small>${sN ? 'concluindo pelo menos uma coisa' : 'conclua uma tarefa para começar'}</small></span></div></div>
     <div class="blk"><h3>Por categoria<small>esta semana</small></h3><div class="cats">${cats}</div></div>
     ${ins}</div></div>`;

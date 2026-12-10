@@ -385,11 +385,15 @@ function openDuePop(anchor, it) {
   const t = todayStr();
   const base = it.start_date || t;
   const cur = hasDateDue(it) ? it.end_date : null;
-  let steps = null;
-  const val = () => steps ? `${stepsLabel(steps)} · ${dayShort(stepsDate(base, steps))}` : cur ? `${relDueLabel(base, cur)} · ${dayShort(cur)}` : hasTimeDue(it) ? `até ${it.time}` : 'Sem prazo';
+  const canHour = it.kind !== 'event';
+  /* Cape 6.5d: a hora é detalhe do Mesmo dia; com +N dias o prazo é só data */
+  let steps = hasTimeDue(it) ? [] : null, tm = hasTimeDue(it) ? it.time : '';
+  const same = () => !!steps && !steps.length;
+  const tmv = () => canHour ? normTime(tm) : '';
+  const val = () => same() ? `${dayName(base)}${tmv() ? ` · até ${tmv()}` : ''}` : steps ? `${stepsLabel(steps)} · ${dayShort(stepsDate(base, steps))}` : cur ? `${relDueLabel(base, cur)} · ${dayShort(cur)}` : 'Sem prazo';
   const grid = () => DUE_KEYS.map(([k, l, key]) => {
     const n = k == null ? 0 : (steps || []).filter(x => x === k).length;
-    const on = k == null ? !!steps && !steps.length : n > 0;
+    const on = k == null ? same() : n > 0;
     return `<button class="${on ? 'on' : ''}" data-pick="${k == null ? 'same' : 'step:' + k}" data-key="${key}">${l}${n > 1 ? `<b class="x">×${n}</b>` : ''}</button>`;
   }).join('');
   const save = d => {
@@ -397,30 +401,45 @@ function openDuePop(anchor, it) {
     let start = it.start_date || t;
     if (start > d) start = d < t ? d : t;
     const body = { start_date: start, end_date: d, kind: 'task' };
-    if (isRepeating(it)) body.repeat = 'none';
-    patchItem(it.id, body, `Prazo: ${dayWord(d)}${isRepeating(it) ? ' · não repete mais' : ''}`);
+    const hour = same() && tmv();
+    if (hour) { body.time = hour; body.end_time = ''; }
+    else if (hasTimeDue(it)) body.time = '';
+    const stopRep = isRepeating(it) && !hour;
+    if (stopRep) body.repeat = 'none';
+    patchItem(it.id, body, `Prazo: ${dayWord(d)}${hour ? ` até ${hour}` : ''}${stopRep ? ' · não repete mais' : ''}`);
   };
   const pop = openPop(anchor, `<div class="h"><span>Prazo</span><span class="dv">${val()}</span></div>
-    <div class="gridp due">${grid()}</div><hr>
-    ${it.kind !== 'event' ? optRow('hour', 'Até um horário…', it.time && !it.end_time ? `até ${it.time}` : 'no dia da tarefa', 'R') : ''}
+    <div class="gridp due">${grid()}</div><div class="due-ate"></div><hr>
     <label class="opt"><span class="w"><span>Escolher dia…</span></span><input type="date" value="${cur || ''}"></label>
     ${optRow('none', 'Sem prazo', 'passa adiante sem cobrança', 'S', '', !hasDue(it))}
     ${hasDue(it) ? `<hr>${optRow('nag', it.nag ? 'Parar de insistir' : 'Insistir até concluir', 'aviso a cada 30 min', 'I', '', !!it.nag)}` : ''}
     <div class="pfoot"><span></span><button class="btn dark" data-pick="ok" disabled>Salvar</button></div>`, v => {
-    if (v === 'same') { steps = []; return paint(); }
+    if (v === 'same') { const was = same(); steps = []; paint(); if (!was) focusHour(); return; }
     if (v.startsWith('step:')) { steps = [...(steps || []), Number(v.slice(5))]; return paint(); }
     if (v === 'ok') return steps && save(stepsDate(base, steps));
     closePop();
-    if (v === 'hour') return openTimePop(anchor, it, true);
     if (v === 'nag') return patchItem(it.id, { nag: !it.nag }, it.nag ? 'Não vai mais insistir' : 'Vai insistir a cada 30 min');
     if (v === 'none') return patchItem(it.id, { end_date: it.start_date || '', time: hasTimeDue(it) ? '' : it.time || '' });
     save(pickDay(v));
   });
+  function focusHour() { const i = pop.querySelector('#due-until'); if (i) setTimeout(() => i.focus(), 20); }
   function paint() {
     pop.querySelector('.dv').textContent = val();
     pop.querySelector('.gridp.due').innerHTML = grid();
     pop.querySelector('[data-pick="ok"]').disabled = !steps;
+    const box = pop.querySelector('.due-ate');
+    if (canHour && same() && !box.firstChild) {
+      box.innerHTML = `<div class="ate"><b>Até</b><input id="due-until" type="text" inputmode="numeric" maxlength="5" placeholder="--:--" autocomplete="off" value="${tm}"><span class="cl"><kbd>⌫</kbd>o dia todo</span></div>`;
+      const inp = box.querySelector('input');
+      inp.addEventListener('input', () => { if (/^\d{4}$/.test(inp.value)) inp.value = normTime(inp.value) || inp.value; tm = inp.value; pop.querySelector('.dv').textContent = val(); });
+      inp.addEventListener('blur', () => { const n = normTime(inp.value); inp.value = n; tm = n; pop.querySelector('.dv').textContent = val(); });
+      inp.addEventListener('keydown', e => {
+        if (e.key === 'Enter') { e.preventDefault(); tm = inp.value; save(base); }
+        else if (e.key === 'Backspace' && !inp.value) { e.preventDefault(); inp.blur(); pop.querySelector('[data-pick="same"]').focus(); }
+      });
+    } else if (!same()) box.innerHTML = '';
   }
+  if (same()) paint();
   const keys = pop._keys;
   pop._keys = e => {
     if (e.key === 'Backspace' && steps) { e.preventDefault(); steps = steps.length ? steps.slice(0, -1) : null; paint(); return true; }

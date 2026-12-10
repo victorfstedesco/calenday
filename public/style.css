@@ -460,6 +460,8 @@ h1 em{font-style:normal;font-size:17px;color:var(--ink-3);font-weight:400;margin
 .col.today{background:linear-gradient(180deg,rgba(47,138,87,.035),rgba(47,138,87,0) 240px)}
 .col.today .dname b{color:var(--surface);background:var(--ink);border-radius:8px;padding:0 7px;line-height:30px;font-size:18px}
 .col.past .dname b,.col.past .dname small{color:var(--ink-3)}
+/* Cape 2a: nos dias que passaram, a feita vira uma linha só */
+.col.past .tk.done{align-items:center;padding-top:10px;padding-bottom:10px}.col.past .tk.done .cat-ic,.col.past .tk.done .x small{display:none}
 .col.wknd{background:rgba(29,42,34,.012)}
 .col.drop{background:rgba(47,138,87,.05);box-shadow:inset 0 0 0 1.5px rgba(47,138,87,.4)}
 .items{display:flex;flex-direction:column;overflow-y:auto;overflow-x:hidden;box-shadow:inset 0 1px 0 var(--hair-2);flex:1;min-height:0}
@@ -594,14 +596,14 @@ h1 em{font-style:normal;font-size:17px;color:var(--ink-3);font-weight:400;margin
 .dd{position:relative;display:flex;gap:14px;align-items:center;padding:12px 28px;box-shadow:inset 0 -1px 0 var(--hair);background:rgba(255,255,255,.55);width:100%;text-align:left}
 .dd .w{width:58px;display:flex;flex-direction:column;line-height:1.2;flex-shrink:0}
 .dd .w small{font-size:11.5px;color:var(--ink-3);font-weight:500}
-.dd .w b{font-size:15px;font-weight:600;white-space:nowrap}
+.dd .w b{font-size:17px;font-weight:600;white-space:nowrap}
 .dd .bar{flex:1;display:flex;gap:2px;height:8px}
 .dd .bar i{width:14px;border-radius:2px}
 .dd .bar i.em{background:rgba(29,42,34,.08)}
 .dd .cc2{font-size:12.5px;color:var(--ink-3);font-weight:500;min-width:62px;text-align:right}
 .dd.today{background:var(--surface)}
 .dd.today .w b::after{content:" · hoje";font-size:11.5px;color:var(--ink-3);font-weight:500}
-.dd.light .cc2{color:var(--saude)}
+.dd.light .cc2{color:var(--ink-3)}.dd .cc2:only-child,.dd.free .cc2{color:var(--saude)}
 .dd.drop{background:color-mix(in srgb,var(--saude) 8%,#fff);box-shadow:inset 3px 0 0 var(--saude),inset 0 -1px 0 var(--hair)}
 .dd.drop .cc2{color:var(--saude);font-weight:600}
 .dd.we .w small{color:var(--ink-2)}
@@ -791,6 +793,18 @@ h1 em{font-style:normal;font-size:17px;color:var(--ink-3);font-weight:400;margin
 .pop .gridp.due button{position:relative}
 .pop .gridp .x{position:absolute;top:-6px;right:-4px;min-width:20px;height:18px;padding:0 5px;border-radius:9px;background:var(--saude);color:#fff;font-size:11px;font-weight:700;line-height:18px}
 .pop .pfoot .btn:disabled{opacity:.35;pointer-events:none}
+/* Prazo · Até uma hora (Cape 6.5c/6.5d): detalhe do Mesmo dia */
+.ate{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:9px;background:var(--saude-t);box-shadow:inset 2px 0 0 var(--saude)}
+.ate>b{font-size:13px;font-weight:600;color:#1D4D33}
+.ate input{border:0;outline:0;background:none;padding:0;width:96px;font-size:22px;font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums;caret-color:var(--saude)}
+.ate input::placeholder{color:#B9C1BB}
+.ate .cl{margin-left:auto;display:flex;gap:6px;align-items:center;font-size:12px;font-weight:500;color:var(--ink-3);white-space:nowrap}
+.ate .cl kbd{font-size:10px;padding:2px 4px}
+.pop .due-ate .ate{margin:4px}
+.nt-until{display:none;position:relative;z-index:0;margin:-14px 12px 0;padding:22px 16px 12px;border-radius:0 0 14px 14px;background:var(--surface);box-shadow:var(--modal)}
+.nt-until.show{display:block;animation:pop .18s var(--ease-out)}
+.nt-until .ate input{font-size:26px;width:110px}
+.nt-card{z-index:1}
 .pop .tpair{display:flex;gap:8px;align-items:flex-end;padding:8px 10px}
 .pop .tpair label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--ink-3);font-weight:600}
 .pop .tpair input{height:36px;border:0;border-radius:9px;box-shadow:inset 0 0 0 1px rgba(29,42,34,.14);padding:0 10px;font-size:15px;font-weight:600;width:110px;outline:0}

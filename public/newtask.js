@@ -60,7 +60,8 @@ function ringSlots() {
       const n = nOf(k);
       out[k] = { t: DUE_STEP[k].t, big: true, sel: n > 0, count: n, edge: k === last, keep: true, run: () => addDueStep(k) };
     }
-    out[8] = { t: 'Mesmo dia', big: true, sel: !!NT.dueSteps && !steps.length, edge: !!NT.dueSteps && !steps.length, keep: true, run: () => { NT.dueSteps = []; NT.due = null; ensureDay(); paintRing(); } };
+    const same = !!NT.dueSteps && !steps.length, hr = normTime(NT.dueTime);
+    out[8] = { t: 'Mesmo dia', s: same && hr ? `até ${hr}` : '', big: true, sel: same, edge: same, keep: true, run: () => { NT.dueSteps = []; NT.due = null; ensureDay(); paintRing(); focusUntil(); } };
     out[4] = { t: 'Escolher', s: 'calendário', soft: true, sel: !NT.dueSteps && !!NT.due, run: () => openMonthRing() };
     out[7] = { t: 'Sem prazo', soft: true, big: true, sel: !hasNtDue(), run: () => setNT({ due: null, dueSteps: null }) };
     return { ctx: ['Prazo', hasNtDue() ? dueLabel() : 'Sem prazo'], out };
@@ -222,8 +223,12 @@ const dueSum = () => stepsSum(NT.dueSteps);
 function dueDate() { return NT.dueSteps ? stepsDate(NT.day, NT.dueSteps) : NT.due; }
 function dueLabel() {
   if (!NT.dueSteps) return NT.due ? ntDayLabel(NT.due) : '';
-  return stepsLabel(NT.dueSteps);
+  const hr = !NT.dueSteps.length && normTime(NT.dueTime);
+  return hr ? `até ${hr}` : stepsLabel(NT.dueSteps);
 }
+/* Cape 6.5c: com Mesmo dia marcado, a gaveta "Até" abre embaixo do card */
+const untilOpen = () => !!NT.ring && NT.ring.field === 'due' && !NT.ring.sub && !!NT.dueSteps && !NT.dueSteps.length;
+function focusUntil() { setTimeout(() => { if (untilOpen()) $('nt-until-in').focus(); }, 30); }
 function ensureDay() { if (!NT.day) NT.day = todayStr(); NT.repeat = 'none'; NT.target = null; }
 function addDueStep(k) { NT.dueSteps = [...(NT.dueSteps || []), k]; NT.due = null; ensureDay(); paintRing(); }
 function popDueStep() { if (NT.dueSteps && NT.dueSteps.length) { NT.dueSteps = NT.dueSteps.slice(0, -1); paintRing(); } }
@@ -269,13 +274,13 @@ function openNew(preset = {}) {
   const draft = store('draft');
   const t = todayStr();
   const defDay = S.prefs.defaultDay === 'none' ? '' : t;
-  Object.assign(NT, { day: defDay, cat: S.cat || null, due: null, dueSteps: null, repeat: 'none', target: null, drawer: false, sec: null, ring: null, fromDraft: false });
+  Object.assign(NT, { day: defDay, cat: S.cat || null, due: null, dueSteps: null, dueTime: '', repeat: 'none', target: null, drawer: false, sec: null, ring: null, fromDraft: false });
   if (preset.day !== undefined) NT.day = preset.day === 'none' ? '' : preset.day;
   $('nt-title').value = '';
   $('nt-start').value = preset.time || ''; $('nt-end').value = preset.endTime || '';
   ntEditor.load([]);
   if (draft && draft.title && preset.day === undefined && !preset.time) {
-    Object.assign(NT, { day: draft.day ?? NT.day, cat: draft.cat && CATS[draft.cat] ? draft.cat : null, due: draft.due || null, dueSteps: draft.dueSteps || null, repeat: draft.repeat || 'none', target: draft.target || null, fromDraft: true });
+    Object.assign(NT, { day: draft.day ?? NT.day, cat: draft.cat && CATS[draft.cat] ? draft.cat : null, due: draft.due || null, dueSteps: draft.dueSteps || null, dueTime: draft.dueTime || '', repeat: draft.repeat || 'none', target: draft.target || null, fromDraft: true });
     $('nt-title').value = draft.title;
     $('nt-start').value = draft.start || ''; $('nt-end').value = draft.end || '';
     if (draft.content && draft.content.length) ntEditor.load(draft.content);
@@ -292,7 +297,7 @@ function openNew(preset = {}) {
   setTimeout(() => { const ti = $('nt-title'); ti.focus(); ti.setSelectionRange(ti.value.length, ti.value.length); }, 30);
 }
 function ntSnapshot() {
-  return { title: $('nt-title').value.trim(), day: NT.day, cat: NT.cat, due: NT.due, dueSteps: NT.dueSteps, repeat: NT.repeat, target: NT.target, start: $('nt-start').value, end: $('nt-end').value, content: ntEditor.serialize().blocks, at: Date.now() };
+  return { title: $('nt-title').value.trim(), day: NT.day, cat: NT.cat, due: NT.due, dueSteps: NT.dueSteps, dueTime: NT.dueTime, repeat: NT.repeat, target: NT.target, start: $('nt-start').value, end: $('nt-end').value, content: ntEditor.serialize().blocks, at: Date.now() };
 }
 function closeNew(saveDraft) {
   const snap = ntSnapshot();
@@ -318,6 +323,9 @@ function paintNT() {
   const dueV = hasNtDue() ? dueLabel() : '';
   const repV = ntRepeatLabel();
   $('nt-chips').innerHTML = fChip('day', 'Dia', dayV, 'D', NT.day === '') + fChip('cat', 'Categoria', catV, 'C') + fChip('due', 'Prazo', dueV, 'P') + fChip('repeat', 'Repete', repV, 'R');
+  const uo = untilOpen();
+  $('nt-until').classList.toggle('show', uo);
+  if (uo && document.activeElement !== $('nt-until-in')) $('nt-until-in').value = NT.dueTime || '';
   $('nt-close').querySelector('span').textContent = NT.ring ? 'Voltar' : 'Fechar';
   $('nt').classList.toggle('drawer-open', NT.drawer);
   $('nt-more').innerHTML = NT.drawer ? 'Menos −' : 'Mais +';
@@ -360,7 +368,10 @@ async function createNew() {
   fd.append('start_date', day || '');
   const due = day && hasNtDue() ? (NT.dueSteps ? (NT.day = day, dueDate()) : NT.due) : null;
   fd.append('end_date', due && due > day ? due : (day || ''));
-  fd.append('time', day ? s : ''); fd.append('end_time', day && s ? (e && e > s ? e : blockEnd(s)) : '');
+  /* prazo com hora (Mesmo dia + Até) só vale sem Horário marcado */
+  const until = day && !s && NT.dueSteps && !NT.dueSteps.length ? normTime(NT.dueTime) : '';
+  if (until) { fd.append('time', until); fd.append('end_time', ''); }
+  else { fd.append('time', day ? s : ''); fd.append('end_time', day && s ? (e && e > s ? e : blockEnd(s)) : ''); }
   fd.append('repeat', day ? NT.repeat : 'none');
   if (NT.target) fd.append('target', NT.target);
   fd.append('priority', q.prio ? 2 : 1);

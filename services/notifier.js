@@ -311,12 +311,35 @@ async function tick(nowDate = new Date(), hooks = {}) {
 /* ==========================================================
    E5 · Boas-vindas e E6 · Redefinir senha
    ========================================================== */
+let welcomeBusy = false;
 async function sendWelcome(userId) {
   if (!mailer) return false;
-  const u = db.prepare('SELECT id, username, email FROM users WHERE id = ?').get(userId);
-  if (!u || !u.email) return false;
-  try { await sendMail(u.email, E.welcome({ user: u })); return true; }
-  catch (err) { console.error('[boas-vindas]', err.message); return false; }
+  const u = db.prepare('SELECT id, username, email, welcome_sent_at FROM users WHERE id = ?').get(userId);
+  if (!u || !u.email || u.welcome_sent_at) return false;
+  try {
+    await sendMail(u.email, E.welcome({ user: u }));
+    db.prepare('UPDATE users SET welcome_sent_at = ? WHERE id = ?').run(new Date().toISOString(), u.id);
+    return true;
+  } catch (err) {
+    console.error('[boas-vindas]', u.id, err.message.split('\n')[0]);
+    // problema do servidor de email (login, conexão): a fila espera a próxima rodada
+    if (['EAUTH', 'ECONNECTION', 'ETIMEDOUT', 'ESOCKET', 'EDNS'].includes(err.code)) throw err;
+    return false;
+  }
+}
+/* Fila: quem tem email e ainda não recebeu (envio falhou, ou colocou o
+   email depois). Roda a cada 15 min; se o servidor de email recusar o
+   login, para e tenta na próxima rodada. */
+async function welcomeTick() {
+  if (!mailer || welcomeBusy) return 0;
+  welcomeBusy = true;
+  let sent = 0;
+  try {
+    const pend = db.prepare("SELECT id FROM users WHERE email IS NOT NULL AND email != '' AND welcome_sent_at IS NULL ORDER BY id").all();
+    for (const { id } of pend) if (await sendWelcome(id)) sent++;
+  } catch { /* servidor de email recusou: tenta de novo na próxima rodada */ }
+  finally { welcomeBusy = false; }
+  return sent;
 }
 async function sendReset(user, link, minutes) {
   await sendMail(user.email, E.resetPassword({ user, link, minutes }));
@@ -326,8 +349,10 @@ function start() {
   cron.schedule('* * * * *', () => {
     tick().catch(err => console.error('[notifier]', err));
     digestTick().catch(err => console.error('[digest]', err));
+    if (new Date().getMinutes() % 15 === 0) welcomeTick().catch(err => console.error('[boas-vindas]', err));
   });
+  setTimeout(() => welcomeTick().catch(() => {}), 20000);   // logo depois de subir
   console.log('Notificador ativo. Insistencia a cada ' + NAG_EVERY_MIN + ' min. Resumo diario configuravel por usuario em Configuracoes.');
 }
 
-module.exports = { start, tick, digestTick, sendPush, sendMail, runDigestNow, sendTestDigest, sendWelcome, sendReset, emailReady, momentsFor, digestBucket };
+module.exports = { start, tick, digestTick, sendPush, sendMail, runDigestNow, sendTestDigest, sendWelcome, welcomeTick, sendReset, emailReady, momentsFor, digestBucket };

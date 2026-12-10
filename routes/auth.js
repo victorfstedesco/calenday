@@ -21,7 +21,7 @@ router.post('/register', (req, res) => {
   res.cookie('token', token, { httpOnly: true, secure: true, sameSite: 'lax', maxAge: 180 * 24 * 60 * 60 * 1000 });
   res.json({ ok: true, userId: info.lastInsertRowid });
   // E5 · boas-vindas (só se tiver email; não segura a resposta)
-  require('../services/notifier').sendWelcome(info.lastInsertRowid);
+  require('../services/notifier').sendWelcome(info.lastInsertRowid).catch(() => {});   // falhou: a fila tenta de novo
 });
 
 /* ---- Esqueci a senha (E6) ----

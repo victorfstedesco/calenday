@@ -145,6 +145,12 @@ if (!db.prepare("PRAGMA table_info(users)").all().map(c => c.name).includes('pre
   db.exec("ALTER TABLE users ADD COLUMN prefs TEXT");
 }
 
+/* Boas-vindas (E5): quando foi entregue. Vazio = ainda na fila; o
+   notificador tenta de novo a cada 15 min até o envio dar certo. */
+if (!db.prepare("PRAGMA table_info(users)").all().some(c => c.name === 'welcome_sent_at')) {
+  db.exec("ALTER TABLE users ADD COLUMN welcome_sent_at TEXT");
+}
+
 /* Esqueci a senha: link de uso único que vale 30 minutos.
    Guarda só o hash do token; o token em si vai apenas no email. */
 db.exec(`

@@ -5,201 +5,173 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Calenday</title>
 <link rel="manifest" href="/manifest.json">
-<link rel="apple-touch-icon" href="/icons/icon-192.png">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/icons/icon-192.png" type="image/png" sizes="192x192">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Calenday">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="theme-color" content="#fbfbfc">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<meta name="theme-color" content="#FFFFFF">
+<link rel="preload" href="/fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
 
-<!-- ícones reutilizáveis -->
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
-  <symbol id="i-cal" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-    <rect x="3" y="4.5" width="18" height="16" rx="2.5"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4"/>
-  </symbol>
-  <symbol id="i-list" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>
-  </symbol>
-  <symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
-    <path d="M12 5v14M5 12h14"/>
-  </symbol>
-  <symbol id="i-bell" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0"/>
-  </symbol>
-  <symbol id="i-out" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>
-  </symbol>
-  <symbol id="i-gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-    <circle cx="12" cy="12" r="3.2"/>
-    <path d="M19.4 13.5a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.04 1.56V20a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 8.96 18.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.56-1.04H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.64 8.96a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34H9a1.7 1.7 0 0 0 1.04-1.56V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1.04 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87V9c.14.6.6 1.05 1.56 1.04H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1.46Z"/>
-  </symbol>
+  <defs>
+    <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/></symbol>
+    <symbol id="i-day" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="16" rx="2.5"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4M12 13v4"/></symbol>
+    <symbol id="i-week" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="16" rx="2.5"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4M7.5 13.5h9M7.5 17h5"/></symbol>
+    <symbol id="i-month" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></symbol>
+    <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M3 13.5 5.5 5h13l2.5 8.5V19a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 19z"/><path d="M3 13.5h5l1.5 2.5h5l1.5-2.5h5"/></symbol>
+    <symbol id="i-done" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12.3 2.7 2.7L16.2 9.5"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></symbol>
+    <symbol id="i-left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+    <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="18.5" cy="12" r="1.2"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="i-flag" viewBox="0 0 24 24"><path d="M5 21V4M5 4h11l-2 4 2 4H5"/></symbol>
+    <symbol id="i-repeat" viewBox="0 0 24 24"><path d="M17 2.5 20.5 6 17 9.5"/><path d="M3.5 11.5V10a4 4 0 0 1 4-4h13"/><path d="M7 21.5 3.5 18 7 14.5"/><path d="M20.5 12.5V14a4 4 0 0 1-4 4h-13"/></symbol>
+    <symbol id="i-tag" viewBox="0 0 24 24"><path d="M3 12V4.5A1.5 1.5 0 0 1 4.5 3H12l9 9-9 9z"/><circle cx="7.5" cy="7.5" r="1.3"/></symbol>
+    <symbol id="i-cal" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="16" rx="2.5"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4"/></symbol>
+    <symbol id="i-hourglass" viewBox="0 0 24 24"><path d="M6 3h12M6 21h12M7 3c0 5 10 5 10 9s-10 4-10 9M17 3c0 5-10 5-10 9s10 4 10 9"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M5.5 7l1 12.5A1.5 1.5 0 0 0 8 21h8a1.5 1.5 0 0 0 1.5-1.5L18.5 7M9 7V4.5A1.5 1.5 0 0 1 10.5 3h3A1.5 1.5 0 0 1 15 4.5V7"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></symbol>
+    <symbol id="i-out" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></symbol>
+    <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 4v16"/></symbol>
+    <symbol id="i-note" viewBox="0 0 24 24"><path d="M5 6h14M5 11h14M5 16h9"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3.5 21.5 20h-19z"/><path d="M12 10v4.5M12 17.2h.01"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+    <symbol id="i-leaf" viewBox="0 0 10 12"><path d="M5 0C9 3 9 9 5 12C1 9 1 3 5 0Z"/></symbol>
+    <symbol id="i-grip" viewBox="0 0 24 24"><circle cx="9" cy="6" r="1.3"/><circle cx="15" cy="6" r="1.3"/><circle cx="9" cy="12" r="1.3"/><circle cx="15" cy="12" r="1.3"/><circle cx="9" cy="18" r="1.3"/><circle cx="15" cy="18" r="1.3"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M3 3l18 18M10.6 5.6A9.7 9.7 0 0 1 12 5.5C18 5.5 21.5 12 21.5 12a17 17 0 0 1-3.2 4M6.3 6.6C3.9 8.2 2.5 12 2.5 12S6 18.5 12 18.5c1.6 0 3-.4 4.2-1M9.9 9.9a3 3 0 0 0 4.2 4.2"/></symbol>
+    <symbol id="i-device" viewBox="0 0 24 24"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M10.5 18.5h3"/></symbol>
+    <symbol id="i-mail" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m3.5 7 8.5 6 8.5-6"/></symbol>
+    <symbol id="i-bell-off" viewBox="0 0 24 24"><path d="M3 3l18 18M8.7 3.9A6 6 0 0 1 18 8c0 3.5.8 5.7 1.6 7M6.3 6.4A6 6 0 0 0 6 8c0 7-3 9-3 9h14M13.7 21a2 2 0 0 1-3.4 0"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/></symbol>
+    <symbol id="i-palette" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18"/></symbol>
+    <symbol id="i-filter" viewBox="0 0 24 24"><path d="M4 6h16M7 12h10M10 18h4"/></symbol>
+    <symbol id="i-sort" viewBox="0 0 24 24"><path d="M4 6h16M4 12h11M4 18h6"/></symbol>
+    <symbol id="i-sidebar" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 4v16M5.5 8h1M5.5 11h1"/></symbol>
+    <symbol id="i-up" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></symbol>
+    <symbol id="i-sparkle" viewBox="0 0 24 24"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/></symbol>
+    <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></symbol>
+    <symbol id="i-cmd" viewBox="0 0 24 24"><path d="M9 6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3z"/></symbol>
+    <symbol id="i-split" viewBox="0 0 24 24"><path d="M6 4v6a4 4 0 0 0 4 4h8M14 10l4 4-4 4M6 20v-2"/></symbol>
+    <symbol id="i-diamond" viewBox="0 0 24 24"><path d="m12 4 8 8-8 8-8-8z" fill="currentColor" stroke="none"/></symbol>
+  </defs>
 </svg>
 
-<!-- ===== LOGIN ===== -->
+<!-- ===== ENTRAR ===== -->
 <div id="auth" class="auth hidden">
-  <div class="auth-box">
-    <div class="auth-logo"><svg><use href="#i-cal"/></svg></div>
-    <h1>Calenday</h1>
-    <p class="sub" id="auth-sub">Seus compromissos e demandas num lugar só</p>
-    <div class="field"><input type="text" id="a-user" placeholder="Usuário" autocomplete="username"></div>
-    <div class="field"><input type="password" id="a-pass" placeholder="Senha" autocomplete="current-password"></div>
-    <div class="field hidden" id="a-email-f"><input type="email" id="a-email" placeholder="Email (recebe os avisos)"></div>
-    <button class="btn btn-primary" id="a-submit" style="width:100%">Entrar</button>
-    <div class="err" id="a-err"></div>
-    <div class="switch"><span id="a-switch-txt">Não tem conta?</span> <button id="a-switch">Cadastre-se</button></div>
-  </div>
+  <section class="auth-l">
+    <div class="auth-brand"><img src="/logo.svg" alt="">Calenday</div>
+    <div class="auth-form" id="auth-form">
+      <div class="steps hidden" id="a-steps"><i class="on"></i><i></i><i></i></div>
+      <h1 id="auth-title">Bem-vindo de volta</h1>
+      <p class="auth-sub" id="auth-sub">Entre para ver o que ficou para hoje.</p>
+      <div class="auth-msg hidden" id="a-err"></div>
+      <div id="a-fields">
+        <label class="fl" id="a-user-f"><span id="a-user-l">Usuário</span><input class="in" type="text" id="a-user" autocomplete="username" autocapitalize="none" spellcheck="false"></label>
+        <label class="fl hidden" id="a-email-f"><span>Email <em>para os avisos</em></span><input class="in" type="email" id="a-email" autocomplete="email"></label>
+        <div class="fl" id="a-pass-f"><span class="fl-l"><label for="a-pass" id="a-pass-l">Senha</label><button type="button" class="fl-a" id="a-forgot">Esqueci</button></span>
+          <div class="in-wrap"><input class="in" type="password" id="a-pass" autocomplete="current-password"><button type="button" class="eye" id="a-eye" aria-label="Mostrar senha"><svg class="i"><use href="#i-eye"/></svg></button></div></div>
+        <button class="auth-btn" id="a-submit"><span>Entrar</span><kbd>↵</kbd></button>
+        <div class="auth-alt"><span id="a-switch-txt">Primeira vez?</span> <button id="a-switch">Criar conta</button></div>
+      </div>
+      <div id="a-onboard" class="hidden">
+        <button class="opt on" data-mode="all"><span class="oi"><svg class="i"><use href="#i-bell"/></svg></span><span class="ot"><b>No aparelho e por email</b><small>Aviso na hora + resumo de manhã e à tarde</small></span><span class="rd"></span></button>
+        <button class="opt" data-mode="push"><span class="oi"><svg class="i"><use href="#i-device"/></svg></span><span class="ot"><b>Só no aparelho</b><small>Aviso na hora, sem email</small></span><span class="rd"></span></button>
+        <button class="opt" data-mode="email"><span class="oi"><svg class="i"><use href="#i-mail"/></svg></span><span class="ot"><b>Só por email</b><small>Resumo de manhã e à tarde, sem notificação</small></span><span class="rd"></span></button>
+        <button class="opt" data-mode="none"><span class="oi"><svg class="i"><use href="#i-bell-off"/></svg></span><span class="ot"><b>Em lugar nenhum</b><small>Eu abro o Calenday quando lembrar</small></span><span class="rd"></span></button>
+        <button class="auth-btn" id="a-onb-go" style="margin-top:18px"><span>Continuar</span><kbd>↵</kbd></button>
+        <button class="auth-skip" id="a-onb-skip">Pular</button>
+      </div>
+    </div>
+    <div class="auth-foot"><span>Calenday</span><span>Seus dados ficam só com você.</span></div>
+  </section>
+  <section class="auth-r" aria-hidden="true">
+    <div class="show-push"><img src="/logo.svg" alt=""><div><b>Reunião com cliente em 10 min</b><span>11:45 · Google Meet</span></div><small>agora</small></div>
+    <div class="show-card">
+      <div class="sc-head"><b>Hoje</b><small id="sc-date"></small></div>
+      <div class="sc-row"><span class="ck on"><svg><use href="#i-check"/></svg></span><span class="cat-ic" style="width:32px;height:32px;background:#E7F2EB"><img src="/icons/categorias/saude.png" alt="" width="21"></span><div><b style="color:var(--ink-3)">Treino</b><small style="color:var(--saude)">feita às 07:40</small></div><em style="color:var(--ink-3)">07:30</em></div>
+      <div class="sc-row"><span class="ck"></span><span class="cat-ic" style="width:32px;height:32px;background:#EAF0FB"><img src="/icons/categorias/trabalho.png" alt="" width="21"></span><div><b>Reunião com cliente</b><small style="color:var(--trabalho)">em 10 min</small></div><em>11:45</em></div>
+      <div class="sc-row"><span class="ck"></span><span class="cat-ic" style="width:32px;height:32px;background:#FCF0E8"><img src="/icons/categorias/casa.png" alt="" width="21"></span><div><b>Pagar boleto</b><small style="color:var(--casa)">até 14:00</small></div><em style="color:var(--ink-3)">~10 min</em></div>
+      <div class="sc-row"><span class="ck"></span><span class="cat-ic" style="width:32px;height:32px;background:#FCF0E8"><img src="/icons/categorias/casa.png" alt="" width="21"></span><div><b>Ligar pra mãe</b><small>veio de ontem</small></div><em style="color:var(--ink-3)">~15 min</em></div>
+      <div class="sc-row"><span class="ck"></span><span class="cat-ic" style="width:32px;height:32px;background:#FAECF2"><img src="/icons/categorias/eventos.png" alt="" width="21"></span><div><b>Aniversário da Ana</b><small>Jantar no centro</small></div><em>20:00</em></div>
+    </div>
+    <div class="auth-tag" id="auth-tag">Tarefas que esticam.<br><span>Só o que tem hora fica preso.</span></div>
+  </section>
 </div>
 
 <!-- ===== APP ===== -->
 <div id="app" class="app hidden">
-
-  <aside class="sidebar">
-    <div class="brand"><div class="mark"><svg><use href="#i-cal"/></svg></div><div class="n">Calenday</div></div>
-    <div class="sec">VISUALIZAR</div>
-    <button class="nav-item on" data-view="week"><svg><use href="#i-cal"/></svg>Calendário</button>
-    <button class="nav-item" data-view="list"><svg><use href="#i-list"/></svg>Lista</button>
-    <button class="nav-item" data-view="settings"><svg><use href="#i-gear"/></svg>Configurações</button>
-    <div class="spacer"></div>
-    <button class="nav-item" id="side-logout"><svg><use href="#i-out"/></svg>Sair</button>
-  </aside>
-
-  <main class="main">
-    <div class="container">
-      <div class="topbar">
-        <div class="grow">
-          <h1 id="page-title">Calendário</h1>
-          <div class="sub" id="page-sub"></div>
-        </div>
-        <div class="head-actions">
-          <div class="view-toggle" id="view-toggle">
-            <button data-view="week" class="on" title="Calendário"><svg><use href="#i-cal"/></svg></button>
-            <button data-view="list" title="Lista"><svg><use href="#i-list"/></svg></button>
-            <button data-view="settings" title="Configurações"><svg><use href="#i-gear"/></svg></button>
-          </div>
-          <button class="add-btn" data-new><svg><use href="#i-plus"/></svg>Novo</button>
-        </div>
-      </div>
-
-      <div class="push-banner hidden" id="push-banner">
-        <div class="grow">Ative as notificações neste aparelho para receber os avisos.</div>
-        <button id="push-enable">Ativar</button>
-      </div>
-
-      <div id="controls"></div>
-      <div id="view-root"></div>
-    </div>
-  </main>
+  <aside class="sb" id="sb"></aside>
+  <main class="main" id="main"></main>
+  <section class="side" id="detail" aria-label="Detalhe da tarefa"></section>
+  <nav class="tabbar" id="tabbar">
+    <button data-go="list"><svg class="i"><use href="#i-list"/></svg><span>Lista</span></button>
+    <button data-go="week"><svg class="i"><use href="#i-week"/></svg><span>Semana</span></button>
+    <button class="tb-add" data-new aria-label="Nova tarefa"><svg class="i"><use href="#i-plus"/></svg></button>
+    <button data-go="undated"><svg class="i"><use href="#i-inbox"/></svg><span>Sem data</span></button>
+    <button data-go="settings"><svg class="i"><use href="#i-gear"/></svg><span>Ajustes</span></button>
+  </nav>
 </div>
 
-<!-- ===== SHEET ===== -->
-<div class="backdrop hidden" id="backdrop"></div>
-<div class="sheet hidden" id="sheet">
-  <div class="sheet-inner">
-    <div class="grab"></div>
-    <div class="sheet-head">
-      <h2 id="sheet-title">Novo item</h2>
-      <button class="icon-btn" id="sheet-close">✕</button>
+<!-- ===== NOVA TAREFA ===== -->
+<div class="scrim hidden" id="nt-scrim"></div>
+<div class="ring-wrap hidden" id="ring" aria-hidden="true"></div>
+<div class="nt hidden" id="nt" role="dialog" aria-label="Nova tarefa">
+  <div class="nt-card">
+    <div class="nt-draft hidden" id="nt-draft"><svg class="i"><use href="#i-pencil"/></svg><span id="nt-draft-t">Rascunho</span><button id="nt-discard">Descartar</button></div>
+    <div class="nt-tw"><input class="nt-title" id="nt-title" placeholder="O que precisa fazer?" maxlength="200" autocomplete="off"></div>
+    <div class="nt-chips" id="nt-chips"></div>
+    <div class="nt-foot">
+      <button class="kbd-btn" id="nt-close"><kbd>Esc</kbd><span>Fechar</span></button>
+      <span class="grow"></span>
+      <button class="nt-more" id="nt-more">Mais +</button>
+      <button class="nt-create" id="nt-create" disabled>Criar <kbd>↵</kbd></button>
     </div>
-
-    <div class="field">
-      <div class="label">O QUE É</div>
-      <div class="type-pick" id="f-kind">
-        <button data-kind="event" class="on"><div class="n">Evento</div><div class="d">acontece num horário</div></button>
-        <button data-kind="task"><div class="n">Tarefa</div><div class="d">precisa ser feita</div></button>
-      </div>
+  </div>
+  <div class="nt-until" id="nt-until"><div class="ate"><svg class="i" style="color:var(--saude)"><use href="#i-flag"/></svg><b>Até</b><input id="nt-until-in" type="text" inputmode="numeric" maxlength="5" placeholder="--:--" autocomplete="off"><span class="cl"><kbd>⌫</kbd>o dia todo</span></div></div>
+  <div class="nt-drawer" id="nt-drawer">
+    <div class="nt-sec" id="nt-sec-note">
+      <button class="nt-sec-h" data-sec="note"><svg class="i"><use href="#i-note"/></svg><b>Nota</b><span class="v" id="nt-note-v">vazia</span><kbd>N</kbd></button>
+      <div class="nt-sec-b"><div class="ed" id="nt-editor"></div><input type="file" id="nt-photo" accept="image/*" multiple class="hidden"></div>
     </div>
-
-    <div class="field">
-      <div class="label">TÍTULO</div>
-      <input type="text" id="f-title" placeholder="Ex: Reunião com cliente" maxlength="200">
-    </div>
-
-
-
-    <div class="field">
-      <div class="label">QUANDO</div>
-      <div class="picker">
-        <div class="range-sum">
-          <button id="f-start-btn" class="on"><div class="l">INÍCIO</div><div class="v" id="f-start-v">—</div></button>
-          <button id="f-end-btn"><div class="l">FIM</div><div class="v" id="f-end-v">—</div></button>
+    <div class="nt-sec" id="nt-sec-time">
+      <button class="nt-sec-h" data-sec="time"><svg class="i"><use href="#i-clock"/></svg><b>Horário</b><span class="v" id="nt-time-v">sem</span><kbd>H</kbd></button>
+      <div class="nt-sec-b">
+        <div class="time-pair">
+          <label><span>Começa</span><input type="text" inputmode="numeric" placeholder="--:--" maxlength="5" id="nt-start"></label>
+          <svg class="i arr"><use href="#i-arrow"/></svg>
+          <label><span>Termina</span><input type="text" inputmode="numeric" placeholder="--:--" maxlength="5" id="nt-end"></label>
+          <span class="dur-pill" id="nt-dur"></span>
         </div>
-        <div class="pick-head">
-          <div class="m" id="pick-month"></div>
-          <button class="icon-btn" id="pick-prev">‹</button>
-          <button class="icon-btn" id="pick-next">›</button>
-        </div>
-        <div class="dow"><span>D</span><span>S</span><span>T</span><span>Q</span><span>Q</span><span>S</span><span>S</span></div>
-        <div class="pick-grid" id="pick-grid"></div>
-        <div class="hint">Toque no dia de início e depois no de fim. Para um dia só, toque duas vezes no mesmo dia.</div>
       </div>
-    </div>
-
-    <div class="field">
-      <div class="label">HORÁRIO <span class="opt">opcional · o fim define o tamanho na régua</span></div>
-      <div class="time-row">
-        <input type="time" id="f-time" aria-label="Início">
-        <span class="time-sep">até</span>
-        <input type="time" id="f-end-time" aria-label="Fim">
-        <button class="ghost-btn" id="f-time-clear">Limpar</button>
-      </div>
-      <div class="hint" id="f-time-hint"></div>
-    </div>
-
-    <div class="field">
-      <div class="label">CONTEÚDO <span class="opt">/ para comandos</span></div>
-      <div class="ed" id="f-editor"></div>
-      <input type="file" id="f-photo" accept="image/*" multiple class="hidden">
-    </div>
-
-    <div class="field">
-      <div class="label">REPETIR</div>
-      <div class="seg seg-wide" id="f-repeat">
-        <button data-rep="none" class="on">Nunca</button>
-        <button data-rep="daily">Todo dia</button>
-        <button data-rep="weekdays">Seg a sex</button>
-        <button data-rep="weekly">Semanal</button>
-        <button data-rep="monthly">Mensal</button>
-      </div>
-      <div class="hint" id="f-repeat-hint"></div>
-    </div>
-
-    <div class="field">
-      <div class="label">PRIORIDADE</div>
-      <div class="seg seg-wide" id="f-prio">
-        <button data-prio="0">Baixa</button>
-        <button data-prio="1" class="on">Normal</button>
-        <button data-prio="2">Alta</button>
-      </div>
-    </div>
-
-    <div class="field">
-      <label class="switch-row" id="f-nag-row">
-        <div>
-          <div class="sw-title">Insistir até eu dar check</div>
-          <div class="sw-hint">Reenvia o aviso a cada 30 minutos enquanto estiver pendente</div>
-        </div>
-        <span class="sw" id="f-nag"><span class="sw-knob"></span></span>
-      </label>
-    </div>
-
-    <div class="notify-note"><svg><use href="#i-bell"/></svg>Avisamos por push e por email</div>
-
-    <div class="actions">
-      <button class="btn btn-danger hidden" id="f-delete">Excluir</button>
-      <button class="btn btn-ghost" id="f-cancel">Cancelar</button>
-      <button class="btn btn-primary" id="f-save">Salvar</button>
     </div>
   </div>
 </div>
 
-<div class="toast" id="toast"></div>
+<div id="pop-layer"></div>
+<div class="leaf-layer" id="leaf-layer" aria-hidden="true"></div>
+<div class="toast" id="toast" role="status"></div>
+
 <script src="/recurrence.js"></script>
 <script src="/editor.js"></script>
+<script src="/core.js"></script>
+<script src="/views.js"></script>
 <script src="/app.js"></script>
+<script src="/newtask.js"></script>
+<script src="/calendar.js"></script>
+<script src="/boot.js"></script>
 </body>
 </html>

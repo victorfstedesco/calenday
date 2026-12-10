@@ -27,4 +27,13 @@ router.post('/unsubscribe', requireAuth, (req, res) => {
   res.json({ ok: true });
 });
 
+/* Ajustes → Avisos → Testar */
+router.post('/test', requireAuth, async (req, res) => {
+  const n = db.prepare('SELECT COUNT(*) AS n FROM push_subscriptions WHERE user_id = ?').get(req.userId).n;
+  if (!n) return res.status(400).json({ error: 'Ative os avisos neste aparelho primeiro' });
+  const { sendPush } = require('../services/notifier');
+  await sendPush(req.userId, { title: 'Calenday', body: 'Tudo certo: os avisos chegam aqui.', tag: 'teste' });
+  res.json({ ok: true });
+});
+
 module.exports = router;

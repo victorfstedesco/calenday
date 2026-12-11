@@ -1111,9 +1111,9 @@ h1 em{font-style:normal;font-size:17px;color:var(--ink-3);font-weight:400;margin
 .s.last{color:var(--red);font-weight:600;display:inline-flex;gap:3px;align-items:center}
 /* Lista e Dia: faixa de 3px à esquerda (começa no meio no início, termina no meio no fim) */
 .row.rep::before{content:"";position:absolute;left:0;width:3px;background:var(--cc);opacity:.35}
-.row.rep.s::before{top:50%;bottom:0}
-.row.rep.m::before{top:0;bottom:0}
-.row.rep.e::before{top:0;bottom:50%;background:var(--red)}
+.row.rep.ps::before{top:50%;bottom:0}
+.row.rep.pm::before{top:0;bottom:0}
+.row.rep.pe::before{top:0;bottom:50%;background:var(--red)}
 .row.rep.cur{background:linear-gradient(90deg,color-mix(in srgb,var(--cc) 10%,#fff),transparent 70%)}
 .row.rep.cur::before{opacity:1}
 .row.rep:not(.cur) .t{color:var(--ink-2)}
@@ -1122,13 +1122,13 @@ h1 em{font-style:normal;font-size:17px;color:var(--ink-3);font-weight:400;margin
 /* Semana: linha com marcas nas bordas */
 .tk.rep{background:color-mix(in srgb,var(--cc) 5%,#fff)}
 .col.today .tk.rep.cur,.tk.rep.cur{background:color-mix(in srgb,var(--cc) 11%,#fff)}
-.tk.rep.e{background:#FDF4F3}
+.tk.rep.pe{background:#FDF4F3}
 .tk.rep:not(.cur) .x b{color:var(--ink-2)}
 .tk.rep::before,.tk.rep::after{content:"";position:absolute;top:50%;height:14px;margin-top:-7px;width:4px;background:var(--cc);opacity:.5}
 .tk.rep::before{left:0}.tk.rep::after{right:0}
-.tk.rep.s::before{top:0;bottom:0;height:auto;margin:0;width:3px;opacity:1}
-.tk.rep.e::before{background:var(--red)}
-.tk.rep.e::after{top:0;bottom:0;height:auto;margin:0;width:3px;opacity:1;background:var(--red)}
+.tk.rep.ps::before{top:0;bottom:0;height:auto;margin:0;width:3px;opacity:1}
+.tk.rep.pe::before{background:var(--red)}
+.tk.rep.pe::after{top:0;bottom:0;height:auto;margin:0;width:3px;opacity:1;background:var(--red)}
 .tk.rep .x small{gap:6px}
 .tk.rep .trk{width:24px}
 .tk.rep .lb{white-space:nowrap;display:inline-flex;gap:3px;align-items:center}
@@ -1137,10 +1137,10 @@ h1 em{font-style:normal;font-size:17px;color:var(--ink-3);font-weight:400;margin
 /* Mês: etiqueta reta por dia */
 .mgrid .c .it.chip{margin:1px 4px;padding:2px 6px;gap:3px;background:color-mix(in srgb,var(--cc) 9%,#fff);color:color-mix(in srgb,var(--cc) 85%,var(--ink));border-radius:0}
 .mgrid .c .it.chip b{font-weight:600;font-size:11.5px;color:inherit}
-.mgrid .c .it.chip.s{box-shadow:inset 2px 0 0 var(--cc)}
+.mgrid .c .it.chip.ps{box-shadow:inset 2px 0 0 var(--cc)}
 .mgrid .c .it.chip.cur{background:color-mix(in srgb,var(--cc) 14%,#fff)}
-.mgrid .c .it.chip.m{opacity:.7;box-shadow:none}
-.mgrid .c .it.chip.e{color:var(--red);background:#FDF1F0;box-shadow:inset -2px 0 0 var(--red)}
+.mgrid .c .it.chip.pm{opacity:.7;box-shadow:none}
+.mgrid .c .it.chip.pe{color:var(--red);background:#FDF1F0;box-shadow:inset -2px 0 0 var(--red)}
 .mgrid .c .it.chip .i{width:11px;height:11px;flex-shrink:0}
 
 /* ==========================================================
@@ -1301,3 +1301,12 @@ body.ready .splash{opacity:0;visibility:hidden;pointer-events:none}
   /* cantos retos (só o check, o avatar e os pontinhos continuam redondos) */
   :is(.btn,.navbtn,.ib,.ib2,.tb,.todayb,.seg,.seg button,.pill,.push-card,.pi2,.cat-ic,.nt-card,.f,.nt-more,.pop,.opt,.dst,.inp,input,textarea,.search,.mo,.coll,.ghost,.done-btn,.cn,.sit,.dbar button,.tag,.sday,.empty .ring,.minst,.moff,.ios-card,.ccr,.ced,.cbody .card,.nt-draft,.ring-wrap .mb,.pop.cal) {border-radius:0!important}
 }
+
+/* Lista: dia aberto ou fechado com a seta sempre à esquerda; respiro entre dias */
+.gh.gtog{cursor:pointer;text-align:left}
+.gh.gtog .l{align-items:center}
+.gh.gtog .chev{color:var(--ink-3);transform:rotate(90deg);transition:transform 160ms var(--ease-out)}
+@media (hover:hover){.gh.gtog:hover .chev{color:var(--ink)}}
+.dayh{border-top:12px solid var(--side);box-shadow:inset 0 1px 0 var(--hair-2),inset 0 -1px 0 var(--hair-2)}
+.gh.dayh{padding-top:18px;box-shadow:inset 0 1px 0 var(--hair-2)}
+.coll.dayh{border-top-width:8px}

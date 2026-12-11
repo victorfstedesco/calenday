@@ -241,13 +241,29 @@ function itemsOn(ds, { withRolled = false } = {}) {
       continue;
     }
     if (it.kind === 'task' && isMulti(it)) {
-      const anchor = it.start_date >= t ? it.start_date : (t <= it.end_date ? t : it.end_date);
+      const anchor = dueAnchor(it);
       if (ds !== anchor && !(isDone(it) && ds === (doneDate(it) || anchor))) continue;
     }
     if (it.repeat === 'xweek' && !(it.completions || []).includes(ds) && weekCount(it, ds) >= (it.target || 1)) continue;
     out.push(it);
   }
   return out.sort(sortItems);
+}
+
+/* Prazo em vários dias (Cape 2d): a linha cheia fica no dia atual da tarefa
+   (o Dia, ou hoje depois que o Dia passou); nos dias seguintes até o prazo ela
+   "continua", apagada, sem contar no "X de Y" nem na carga. */
+function dueAnchor(it) {
+  const t = todayStr();
+  return it.start_date >= t ? it.start_date : (t <= it.end_date ? t : it.end_date);
+}
+const spansDue = it => hasDateDue(it) && !isDone(it) && dueAnchor(it) < it.end_date;
+const contOn = ds => S.items.filter(it => spansDue(it) && ds > dueAnchor(it) && ds <= it.end_date).sort(sortItems);
+/* faixas das barras de prazo num trecho de dias (semana ou linha do mês) */
+function dueLanes(days) {
+  const a = days[0], b = days[days.length - 1];
+  return S.items.filter(it => spansDue(it) && dueAnchor(it) <= b && it.end_date >= a)
+    .sort((x, y) => dueAnchor(x).localeCompare(dueAnchor(y)) || x.end_date.localeCompare(y.end_date) || x.id - y.id);
 }
 
 function dayStats(ds) {

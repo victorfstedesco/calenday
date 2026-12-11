@@ -35,7 +35,8 @@ function render() {
     side.dataset.id = '';
     side.innerHTML = panel;
   }
-  $$('#tabbar [data-go]').forEach(b => b.classList.toggle('on', b.dataset.go === S.view));
+  const tabOf = { day: 'agenda', week: 'agenda', month: 'agenda', done: 'more', settings: 'more' };
+  $$('#tabbar [data-go]').forEach(b => b.classList.toggle('on', b.dataset.go === (tabOf[S.view] || S.view)));
 }
 
 function go(view, opts = {}) {
@@ -171,13 +172,20 @@ function maybeCloseDay() {
 async function setDone(it, ds, done, inc) {
   const date = ds || todayStr();
   if (done) {
-    const r = await api(`/items/${it.id}/done`, { method: 'PUT', json: { date, done: true, inc: !!inc } });
+    const body = { date, done: true, inc: !!inc };
+    const r = it.id < 0 || !navigator.onLine
+      ? (queueReq(`/items/${it.id}/done`, { method: 'PUT', json: body }), { count: countOn(it, date) + 1, done_at: hhmm(new Date()) })
+      : await offlineSafe(() => api(`/items/${it.id}/done`, { method: 'PUT', json: body }), () => (queueReq(`/items/${it.id}/done`, { method: 'PUT', json: body }), { count: countOn(it, date) + 1, done_at: hhmm(new Date()) }));
     it.counts = { ...(it.counts || {}), [date]: r.count };
     it.done_at = { ...(it.done_at || {}), [date]: r.done_at };
     if (!perDay(it) || r.count >= perDay(it)) it.completions = [...new Set([...(it.completions || []), date])];
   } else {
     const dates = isRepeating(it) ? [date] : ((it.completions || []).length ? it.completions : [date]);
-    for (const d of dates) await api(`/items/${it.id}/done`, { method: 'PUT', json: { date: d, done: false } });
+    for (const d of dates) {
+      const o = { method: 'PUT', json: { date: d, done: false } };
+      if (it.id < 0 || !navigator.onLine) queueReq(`/items/${it.id}/done`, o);
+      else await offlineSafe(() => api(`/items/${it.id}/done`, o), () => queueReq(`/items/${it.id}/done`, o));
+    }
     it.completions = isRepeating(it) ? (it.completions || []).filter(c => c !== date) : [];
     if (it.counts) { it.counts = { ...it.counts }; for (const d of dates) delete it.counts[d]; }
   }
@@ -500,7 +508,8 @@ async function quickCreate(fields) {
   const f = { kind: 'task', repeat: 'none', priority: 1, nag: S.prefs.nagDefault ? 1 : 0, content: '[]', ...fields };
   if (!f.end_date) f.end_date = f.start_date || '';
   for (const [k, v] of Object.entries(f)) if (v != null) fd.append(k, v === true ? '1' : v === false ? '0' : v);
-  const { item } = await api('/items', { method: 'POST', body: fd });
+  if (!navigator.onLine) { toast('Guardado. Envia quando voltar.'); return offlineCreate(fd); }
+  const { item } = await offlineSafe(() => api('/items', { method: 'POST', body: fd }), () => ({ item: offlineCreate(fd) }));
   putLocal(item);
   return item;
 }

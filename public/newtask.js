@@ -381,7 +381,9 @@ async function createNew() {
   for (const f of files) fd.append('photos', f);
   const btn = $('nt-create'); btn.disabled = true;
   try {
-    const { item } = await api('/items', { method: 'POST', body: fd });
+    const { item } = navigator.onLine
+      ? await offlineSafe(() => api('/items', { method: 'POST', body: fd }), () => ({ item: offlineCreate(fd) }))
+      : (toast('Guardado. Envia quando voltar.'), { item: offlineCreate(fd) });
     putLocal(item);
     store('draft', null);
     closeNew(false);
@@ -395,6 +397,7 @@ function afterCreate(item, opts = {}) {
   render();
   const row = document.querySelector(`#main [data-id="${item.id}"]`);
   if (row) { row.classList.add('fresh'); row.scrollIntoView({ block: 'nearest', behavior: reduceMotion() ? 'auto' : 'smooth' }); }
+  if (item.pending) return;
   toast(item.title, { label: 'Desfazer', fn: () => { const it = byId(item.id); if (it) { S.items.splice(S.items.indexOf(it), 1); if (S.openItem && S.openItem.id === item.id) S.openItem = null; render(); api(`/items/${item.id}`, { method: 'DELETE' }).catch(fail); } } }, { em: ds ? dayChip(ds) : 'Sem data' });
 }
 

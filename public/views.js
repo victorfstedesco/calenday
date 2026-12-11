@@ -116,7 +116,7 @@ function rowHtml(it, ds, opts = {}) {
   const chk = pd && !done
     ? `<button class="chk" data-act="check" aria-label="Somar uma">${countOn(it, ds) ? `<b>${countOn(it, ds)}</b>` : ''}</button>`
     : `<button class="chk${done ? ' done' : ''}" data-act="check" aria-label="${done ? 'Desmarcar' : 'Concluir'}">${CHECK}</button>`;
-  return `<div class="row${done ? ' done' : ''}${sel ? ' sel' : ''}${sg ? ` rep ${sg.pos}${sg.cur ? ' cur' : ''}` : ''}${opts.cls ? ' ' + opts.cls : ''}" data-id="${it.id}" data-ds="${ds || ''}"${drag ? ' draggable="true"' : ''} style="--cc:${cc(it)}" tabindex="-1">
+  return `<div class="row${done ? ' done' : ''}${sel ? ' sel' : ''}${sg ? ` rep p${sg.pos}${sg.cur ? ' cur' : ''}` : ''}${opts.cls ? ' ' + opts.cls : ''}" data-id="${it.id}" data-ds="${ds || ''}"${drag ? ' draggable="true"' : ''} style="--cc:${cc(it)}" tabindex="-1">
     <span class="grip">${ic('grip')}</span>
     ${chk}
     ${catIcon(catKey(it), 36, { alert })}
@@ -130,7 +130,7 @@ function rowHtml(it, ds, opts = {}) {
 function contRowHtml(it, ds) {
   const sel = S.openItem && S.openItem.id === it.id;
   const sg = dueSeg(it, ds);
-  return `<div class="row cont rep ${sg.pos}${sel ? ' sel' : ''}" data-id="${it.id}" data-ds="${dueAnchor(it)}" style="--cc:${cc(it)}" tabindex="-1">
+  return `<div class="row cont rep p${sg.pos}${sel ? ' sel' : ''}" data-id="${it.id}" data-ds="${dueAnchor(it)}" style="--cc:${cc(it)}" tabindex="-1">
     <span class="grip"></span>
     <button class="chk" data-act="check" aria-label="Concluir">${CHECK}</button>
     ${catIcon(catKey(it), 36)}
@@ -352,11 +352,11 @@ function renderList(root) {
     if (!list.length && !cont.length) continue;
     const open = i === 1 ? !S.expanded.has('x' + ds) : S.expanded.has(ds);
     if (open) {
-      h += `<div class="gh"><span class="l">${i === 1 ? 'Amanhã' : cap(DOW_LONG[parse(ds).getDay()])}<small>${dayMid(ds)}</small><span class="n">${list.length}</span></span><button class="ib2" data-toggle="${ds}" aria-label="Recolher">${ic('up', 's14')}</button></div>`;
+      h += `<button class="gh gtog dayh" data-toggle="${ds}" aria-expanded="true" aria-label="Recolher"><span class="l">${ic('right', 'chev s14')}${i === 1 ? 'Amanhã' : cap(DOW_LONG[parse(ds).getDay()])}<small>${dayMid(ds)}</small><span class="n">${list.length}</span></span></button>`;
       h += `<div class="rows" data-day="${ds}">${list.map(it => rowHtml(it, ds)).join('')}${cont.map(it => contRowHtml(it, ds)).join('')}</div>`;
       h += addRow(ds, `Adicionar em ${dayName(ds)}…`);
     } else {
-      h += collHtml(ds, dayName(ds), dayMid(ds), list, cont);
+      h += collHtml(ds, dayName(ds), dayMid(ds), list, cont).replace('class="coll"', 'class="coll dayh"');
     }
   }
   h += '</div>';
@@ -498,7 +498,7 @@ function weekItem(it, ds, cont) {
   const sg = !done ? dueSeg(it, ds) : null;
   if (sg) {
     const sel0 = S.openItem && S.openItem.id === it.id;
-    return `<div class="tk rep ${sg.pos}${sg.cur ? ' cur' : ''}${sel0 ? ' sel' : ''}" data-id="${it.id}" data-ds="${dueAnchor(it)}"${sg.cur ? ' draggable="true"' : ''} style="--cc:${cc(it)}">
+    return `<div class="tk rep p${sg.pos}${sg.cur ? ' cur' : ''}${sel0 ? ' sel' : ''}" data-id="${it.id}" data-ds="${dueAnchor(it)}"${sg.cur ? ' draggable="true"' : ''} style="--cc:${cc(it)}">
     <button class="chk" data-act="check" aria-label="Concluir">${CHECK}</button>
     <span class="x"><b>${esc(it.title)}</b><small>${segMeta(it, ds, sg, true)}</small></span></div>`;
   }
@@ -643,7 +643,7 @@ function renderMonth(root) {
       const max = 3;
       const segs = S.monthFilter === 'timed' ? [] : [...list.filter(it => dueSeg(it, ds)), ...applyCat(contOn(ds))];
       const shown = list.filter(it => !dueSeg(it, ds));
-      items = segs.map(it => { const sg = dueSeg(it, ds); return `<div class="it chip ${sg.pos}${sg.cur ? ' cur' : ''}" style="--cc:${cc(it)}">${sg.pos === 'e' ? ic('flag') : ''}<b>${esc(it.title)}</b></div>`; }).join('')
+      items = segs.map(it => { const sg = dueSeg(it, ds); return `<div class="it chip p${sg.pos}${sg.cur ? ' cur' : ''}" style="--cc:${cc(it)}">${sg.pos === 'e' ? ic('flag') : ''}<b>${esc(it.title)}</b></div>`; }).join('')
         + shown.slice(0, Math.max(1, max - segs.length)).map(it => {
         const pz = hasDue(it) && !isDone(it, ds);
         if (it.kind === 'event' && it.time) return `<div class="it ev${isDone(it, ds) ? ' done' : ''}"><span class="t2" style="color:${cc(it)}">${it.time}</span><b>${esc(it.title)}</b></div>`;

@@ -169,6 +169,7 @@ async function api(path, opts = {}) {
 async function loadItems() {
   const { items } = await api('/items');
   S.items = items;
+  if (typeof replayOutbox === 'function') replayOutbox();
 }
 function putLocal(item) {
   const i = S.items.findIndex(x => x.id === item.id);

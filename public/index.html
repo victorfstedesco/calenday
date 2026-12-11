@@ -29,6 +29,9 @@
     <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></symbol>
     <symbol id="i-left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
     <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+    <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18h10a4 4 0 0 0 .6-7.96A6 6 0 0 0 6.1 10.2 4 4 0 0 0 7 18Z"/></symbol>
+    <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 3v12M8 7l4-4 4 4"/><path d="M6 11v9h12v-9"/></symbol>
+    <symbol id="i-dl" viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5"/><path d="M5 20h14"/></symbol>
     <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
     <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
     <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="18.5" cy="12" r="1.2"/></symbol>
@@ -112,6 +115,8 @@
   </section>
 </div>
 
+<div class="splash" id="splash" aria-hidden="true"><img src="/icons/icon-192.png" alt=""><b>Calenday</b></div>
+
 <!-- ===== APP ===== -->
 <div id="app" class="app hidden">
   <aside class="sb" id="sb"></aside>
@@ -119,10 +124,10 @@
   <section class="side" id="detail" aria-label="Detalhe da tarefa"></section>
   <nav class="tabbar" id="tabbar">
     <button data-go="list"><svg class="i"><use href="#i-list"/></svg><span>Lista</span></button>
-    <button data-go="week"><svg class="i"><use href="#i-week"/></svg><span>Semana</span></button>
+    <button data-go="agenda"><svg class="i"><use href="#i-cal"/></svg><span>Agenda</span></button>
     <button class="tb-add" data-new aria-label="Nova tarefa"><svg class="i"><use href="#i-plus"/></svg></button>
     <button data-go="undated"><svg class="i"><use href="#i-inbox"/></svg><span>Sem data</span></button>
-    <button data-go="settings"><svg class="i"><use href="#i-gear"/></svg><span>Ajustes</span></button>
+    <button data-go="more"><svg class="i"><use href="#i-more"/></svg><span>Mais</span></button>
   </nav>
 </div>
 
@@ -132,7 +137,7 @@
 <div class="nt hidden" id="nt" role="dialog" aria-label="Nova tarefa">
   <div class="nt-card">
     <div class="nt-draft hidden" id="nt-draft"><svg class="i"><use href="#i-pencil"/></svg><span id="nt-draft-t">Rascunho</span><button id="nt-discard">Descartar</button></div>
-    <div class="nt-tw"><input class="nt-title" id="nt-title" placeholder="O que precisa fazer?" maxlength="200" autocomplete="off"></div>
+    <div class="nt-tw"><input class="nt-title" id="nt-title" enterkeyhint="done" placeholder="O que precisa fazer?" maxlength="200" autocomplete="off"></div>
     <div class="nt-chips" id="nt-chips"></div>
     <div class="nt-foot">
       <button class="kbd-btn" id="nt-close"><kbd>Esc</kbd><span>Fechar</span></button>
@@ -172,6 +177,7 @@
 <script src="/app.js"></script>
 <script src="/newtask.js"></script>
 <script src="/calendar.js"></script>
+<script src="/mobile.js"></script>
 <script src="/boot.js"></script>
 </body>
 </html>

@@ -51,8 +51,10 @@ function b64ToUint8(base64) {
 }
 let swReg = null;
 async function setupPush() {
-  if (!('serviceWorker' in navigator) || !('PushManager' in window)) return;
+  /* o service worker também guarda o app para abrir sem internet: registra mesmo sem push */
+  if (!('serviceWorker' in navigator)) return;
   try { swReg = await navigator.serviceWorker.register('/sw.js'); } catch { return; }
+  if (!('PushManager' in window)) { swReg = null; return; }
   const existing = await swReg.pushManager.getSubscription();
   if (existing) {
     S.pushOn = true;
@@ -154,6 +156,9 @@ document.addEventListener('click', e => {
       case 'drop-inc': { const x = byId(Number(b.dataset.id)); if (x && !isDone(x, b.dataset.ds)) incOnce(x, b.dataset.ds, b); return; }
       case 'push': return enablePush();
       case 'push-x': store('pushDismiss', todayStr()); return render();
+      case 'install': return doInstall();
+      case 'install-x': store('installX', true); return render();
+      case 'ios-x': return closeIosSheet();
       case 'mail-test': b.disabled = true; return api('/settings/test-email', { method: 'POST' }).then(r => toast(`Email de teste enviado para ${r.to}`)).catch(fail).finally(() => { b.disabled = false; });
       case 'push-test': return api('/push/test', { method: 'POST' }).then(() => toast('Aviso de teste enviado')).catch(fail);
       case 'order': return openOrderMenu(b);
@@ -190,6 +195,9 @@ document.addEventListener('click', e => {
   if ((b = el('[data-catcolor]'))) return catEditSave({ c: b.dataset.catcolor });
   if ((b = el('[data-caticon]'))) return catEditSave({ icon: b.dataset.caticon });
   if ((b = el('[data-catedit]'))) { S.catEdit = S.catEdit === b.dataset.catedit ? null : b.dataset.catedit; return render(); }
+  if ((b = el('[data-agenda]'))) { S.agenda = b.dataset.agenda; store('agenda', S.agenda); if (S.agenda === 'week') { S.weekMode = 'week'; S.week = ymd(weekStart(parse(S.day))); } return go(S.agenda, { day: S.day }); }
+  if ((b = el('[data-more]'))) { S.settingsTab = b.dataset.more; store('settingsTab', S.settingsTab); return go('settings'); }
+  if ((b = el('[data-go="agenda"]'))) { const a = store('agenda') || 'day'; if (!AGENDA.includes(S.view)) S.day = todayStr(); return go(a, { day: S.day }); }
   if ((b = el('[data-go]'))) {
     const v = b.dataset.go;
     if (v === 'day' && !b.dataset.day && S.view === 'week') S.day = S.week <= todayStr() && todayStr() <= shift(S.week, 6) ? todayStr() : S.week;
@@ -475,6 +483,7 @@ document.addEventListener('pointerup', () => {
    ========================================================== */
 let authMode = 'login';
 function showAuth() {
+  document.body.classList.add('ready');
   $('auth').classList.remove('hidden'); $('app').classList.add('hidden');
   const d = new Date();
   $('sc-date').textContent = `${DOW_LONG[d.getDay()]}, ${d.getDate()} ${MON[d.getMonth()]}`;
@@ -666,6 +675,9 @@ async function start() {
   setupPush();
   rollToUndated();
   openFromLink();
+  maybeIosSheet();
+  flushOutbox();
+  document.body.classList.add('ready');
 }
 /* links dos emails: ?ajustes=avisos · ?item=ID · ?nova=1 */
 function openFromLink() {
@@ -675,6 +687,7 @@ function openFromLink() {
   if (q.get('ajustes')) { S.settingsTab = q.get('ajustes'); return go('settings'); }
   if (q.get('item')) { const it = byId(Number(q.get('item'))); return it ? openItem(it.id) : toast('Essa tarefa não existe mais', null, { err: true }); }
   if (q.get('nova')) return openNew({ fresh: true });
+  if (q.get('agenda')) { S.day = todayStr(); return go('day'); }
 }
 
 setInterval(() => {
@@ -691,5 +704,6 @@ addEventListener('resize', () => {
 $('ring').style.setProperty('--rs', Math.min(1, Math.min(innerWidth, innerHeight) / 900).toFixed(3));
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S.user && !NT.open) loadItems().then(render).catch(() => {}); });
 
+setTimeout(() => document.body.classList.add('ready'), 4000); /* a abertura nunca fica presa */
 if (location.pathname.startsWith('/senha/')) showReset(decodeURIComponent(location.pathname.slice(7)));
 else start().catch(() => showAuth());

@@ -40,6 +40,7 @@ const dueDayWord = ds => diffDays(todayStr(), ds) <= 6 ? DOW[parse(ds).getDay()]
 /* meta (linha de baixo) de uma tarefa num dia */
 function rowMeta(it, ds, opts = {}) {
   const t = todayStr();
+  if (it.pending) return `<span class="s pend">${ic('cloud', 's12')}envia quando a conexão voltar</span>`;
   const sg = !isDone(it) ? dueSeg(it, ds) : null;
   if (sg) return segMeta(it, ds, sg) + (opts.cont ? '' : (() => { const cl = checklist(it); return cl ? `<span class="dot">·</span><span class="s">${ic('done', 's12')}${cl.done}/${cl.total}</span>` : ''; })());
   const bits = [];
@@ -268,6 +269,7 @@ const applyCat = list => S.cat ? list.filter(it => catKey(it) === S.cat) : list;
 function pushCard() {
   if (S.pushOn || !['all', 'push'].includes(notifyWhere())) return '';
   if (store('pushDismiss') || !('PushManager' in window)) return '';
+  if (isIOS() && !isStandalone()) return ''; /* no iPhone, avisos só com o app instalado */
   if (typeof Notification !== 'undefined' && Notification.permission === 'denied') return '';
   return `<div class="push-card"><span class="pi2">${ic('bell')}</span><div class="tx"><b>Avisos neste aparelho</b><small>Aviso na hora certa, mesmo com o app fechado.</small></div><button class="btn dark" data-act="push">Ativar</button><button class="ib2" data-act="push-x" aria-label="Agora não">${ic('x', 's14')}</button></div>`;
 }
@@ -328,7 +330,7 @@ function renderList(root) {
   h += `<div class="fr">${seg([['all', 'Todas', all.length], ['prio', 'Principais', all.filter(i => i.priority === 2).length], ['due', 'Com prazo', all.filter(hasDue).length], ['repeat', 'Repetem', all.filter(isRepeating).length]], S.filter, 'filter')}
     <div class="tools">${catTool()}<button data-act="order">${ic('sort', 's14')}Ordem: <b>${orderLabel}</b></button></div></div>`;
   h += '<div class="scroll" id="list-scroll">';
-  h += pushCard();
+  h += offlineBar() + installBanner() + pushCard();
   h += `<div class="gh"><span class="l">Hoje<small>${dayMid(t)}</small><span class="n">${pend.length || ''}</span></span>${next ? `<span class="nextp" style="background:${catOf(next).t}"><span class="pulse" style="background:${cc(next)};box-shadow:0 0 0 3px ${tint(cc(next), .25)}"></span>${esc(next.title)}<b style="color:${cc(next)}">${fmtIn(toMin(next.time) - nowMin())}</b></span>` : ''}</div>`;
   if (!st.total && !S.cat && S.filter === 'all') {
     h += `<div class="empty"><span class="ring">${ic('check')}</span><b>Hoje está livre</b><p>Nada marcado. Puxe algo de Sem data ou só aproveite.</p></div>`;
@@ -445,9 +447,15 @@ function renderDay(root) {
   const sub = dn === cap(DOW_LONG[parse(ds).getDay()]) ? `${parse(ds).getDate()} de ${MONTHS[parse(ds).getMonth()]}` : dayLong(ds);
   let h = `<header class="top"><div class="l"><h1>${title}<small>${sub}</small></h1><div class="nb"><button class="navbtn" data-nav="day-prev" aria-label="Dia anterior">${ic('left', 's14')}</button><button class="navbtn" data-nav="day-next" aria-label="Próximo dia">${ic('right', 's14')}</button></div>${isToday ? '' : '<button class="todayb" data-nav="today">Hoje</button>'}</div>
     <div class="r">${seg([['day', 'Dia'], ['three', '3 dias'], ['week', 'Semana']], 'day', 'dmode')}${primaryBtn(ds)}</div></header>`;
+  if (isMob()) {
+    h = mobHeader(title === 'Hoje' || title === 'Amanhã' || title === 'Ontem' ? title : cap(DOW_LONG[parse(ds).getDay()]), `${DOW[parse(ds).getDay()]}, ${parse(ds).getDate()} ${MON[parse(ds).getMonth()]}`, 'day-prev', 'day-next') + agendaSeg('day') + offlineBar();
+    h += `<div class="msum"><span><b>${st.done} de ${st.total}</b> feitas</span>${D}<span><b class="g">${fmtDur(free) || '0 min'}</b> livres</span>${taskMin ? `${D}<span>~${fmtDur(taskMin)} de tarefas</span>` : ''}</div>`;
+    h += vTimelineHtml(ds, list);
+  } else {
   h += `<div class="sumrow"><span><b>${st.done} de ${st.total}</b> feitas</span>${prazos ? `<span>${ic('flag', 's14')}<b>${prazos}</b> prazo${prazos === 1 ? '' : 's'}</span>` : ''}${blocks.length ? `<span>${ic('diamond', 's12')}<b>${blocks.length}</b> com horário</span>` : ''}
     <span class="gr">${taskMin ? `~${fmtDur(taskMin)} de tarefas` : 'tarefas sem tempo'}</span><span><b class="g">${fmtDur(free) || '0 min'}</b> livres</span></div>`;
   h += timelineHtml(ds, list);
+  }
   let lft = `<div class="gh"><span class="l">Sem hora marcada<span class="n">${pend.length || ''}</span></span><span class="r">${taskMin ? `~${fmtDur(taskMin)}` : ''}</span></div>`;
   const cont = applyCat(contOn(ds));
   lft += pend.length || cont.length ? pend.map(it => rowHtml(it, ds)).join('') + cont.map(it => contRowHtml(it, ds)).join('') : (st.total ? '' : `<div class="empty sm"><span class="ring">${ic('check')}</span><b>Dia livre</b><p>Clique na linha do tempo para marcar algo.</p></div>`);
@@ -776,10 +784,14 @@ function renderDone(root) {
   const q = normTxt(S.doneQuery);
   const list = completionsIn(from, t).filter(x => (!S.cat || catKey(x.it) === S.cat) && (!S.donePrio || x.it.priority === 2) && (!q || normTxt(x.it.title).includes(q)));
   const weekN = completionsIn(ws, t).length;
-  let h = `<header class="top"><div><h1>Concluídas<em>${weekN} esta semana</em></h1><p>O que você já tirou da frente. Dá para reabrir qualquer uma.</p></div>
+  let h = isMob() ? `${backToMore()}<header class="top"><div><h1>Concluídas</h1></div></header>${doneStripHtml()}` : '';
+  if (!isMob()) h += `<header class="top"><div><h1>Concluídas<em>${weekN} esta semana</em></h1><p>O que você já tirou da frente. Dá para reabrir qualquer uma.</p></div>
     <div class="r"><label class="search" style="width:220px"><span>${ic('search', 's14')}<input id="done-q" placeholder="Buscar nas concluídas" value="${esc(S.doneQuery || '')}"></span></label></div></header>`;
+  if (isMob()) h += '<div class="scroll">';
+  else {
   h += `<div class="fr">${seg([['week', 'Esta semana', weekN], ['month', 'Este mês', completionsIn(ms, t).length], ['all', 'Tudo', completionsIn('0000-01-01', t).length]], S.doneRange, 'drange')}<div class="tools">${catTool()}<button class="${S.donePrio ? 'on' : ''}" data-act="done-prio">${ic('flag', 's14')}Só principais</button></div></div>`;
   h += '<div class="scroll">';
+  }
   const byDay = new Map();
   for (const x of list) { if (!byDay.has(x.ds)) byDay.set(x.ds, []); byDay.get(x.ds).push(x); }
   const daysSorted = [...byDay.keys()].sort().reverse();
@@ -876,7 +888,7 @@ function renderSettings(root) {
   const tab = S.settingsTab;
   const cn = (k, icon, label) => `<button class="cn${tab === k ? ' on' : ''}" data-stab="${k}">${ic(icon)}${label}</button>`;
   const body = tab === 'avisos' ? settingsAvisos() : tab === 'categorias' ? settingsCats() : tab === 'tarefas' ? settingsTasks() : settingsConta();
-  root.innerHTML = `<div class="cfg"><nav class="cnav"><h1>Ajustes</h1>${cn('avisos', 'bell', 'Avisos')}${cn('categorias', 'tag', 'Categorias')}${cn('tarefas', 'cal', 'Tarefas e dias')}${cn('conta', 'user', 'Conta')}</nav><div class="cbody"><div class="wrap">${body}</div></div></div>`;
+  root.innerHTML = `${backToMore()}<div class="cfg"><nav class="cnav"><h1>Ajustes</h1>${cn('avisos', 'bell', 'Avisos')}${cn('categorias', 'tag', 'Categorias')}${cn('tarefas', 'cal', 'Tarefas e dias')}${cn('conta', 'user', 'Conta')}</nav><div class="cbody"><div class="wrap">${body}</div></div></div>`;
 }
 const swBtn = (key, on, label) => `<button class="sw${on ? ' on' : ''}" data-pref-sw="${key}" role="switch" aria-checked="${!!on}" aria-label="${label}"></button>`;
 const chipsSel = (key, opts, cur) => `<div class="chips">${opts.map(([v, l]) => `<button class="${String(cur) === String(v) ? 'on' : ''}" data-pref="${key}" data-val="${v}">${l}</button>`).join('')}</div>`;

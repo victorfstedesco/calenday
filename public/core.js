@@ -259,11 +259,13 @@ function dueAnchor(it) {
 }
 const spansDue = it => hasDateDue(it) && !isDone(it) && dueAnchor(it) < it.end_date;
 const contOn = ds => S.items.filter(it => spansDue(it) && ds > dueAnchor(it) && ds <= it.end_date).sort(sortItems);
-/* faixas das barras de prazo num trecho de dias (semana ou linha do mês) */
-function dueLanes(days) {
-  const a = days[0], b = days[days.length - 1];
-  return S.items.filter(it => spansDue(it) && dueAnchor(it) <= b && it.end_date >= a)
-    .sort((x, y) => dueAnchor(x).localeCompare(dueAnchor(y)) || x.end_date.localeCompare(y.end_date) || x.id - y.id);
+/* posição de uma tarefa com prazo num dia: início, meio ou fim (Cape 2e) */
+function dueSeg(it, ds) {
+  if (!spansDue(it)) return null;
+  const a = dueAnchor(it), z = it.end_date;
+  if (ds < a || ds > z) return null;
+  const n = diffDays(a, z) + 1, i = diffDays(a, ds) + 1;
+  return { pos: ds === a ? 's' : ds === z ? 'e' : 'm', i, n, cur: ds === a };
 }
 
 function dayStats(ds) {

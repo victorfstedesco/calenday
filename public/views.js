@@ -28,9 +28,10 @@ function segBar(sg) {
 }
 function segMeta(it, ds, sg, short) {
   const D = '<span class="dot">·</span>';
+  /* Semana: textos curtos; sem espaço, fica só a barra (nunca reticências) */
+  if (short) return `${segBar(sg)}<span class="lb${sg.pos === 'e' ? ' last' : ''}">${sg.pos === 'e' ? `${ic('flag', 's12')}Fim` : sg.pos === 'm' ? `${sg.i} de ${sg.n}` : 'Início'}</span>`;
   if (sg.pos === 'e') return `${segBar(sg)}<span class="s last">${ic('flag', 's12')}Último dia</span>`;
   if (sg.pos === 'm') return `${segBar(sg)}<span>Continua</span>${D}<span>${sg.i} de ${sg.n}</span>`;
-  if (short) return `${segBar(sg)}<span>Início</span>`;
   const left = diffDays(ds, it.end_date);
   return `${segBar(sg)}<span>Início</span>${D}<span>até ${dueDayWord(it.end_date)}</span>${sg.cur && ds === todayStr() ? `${D}<span>${left === 1 ? 'falta 1 dia' : `faltam ${left} dias`}</span>` : ''}`;
 }

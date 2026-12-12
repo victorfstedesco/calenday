@@ -888,7 +888,7 @@ function renderSettings(root) {
   const tab = S.settingsTab;
   const cn = (k, icon, label) => `<button class="cn${tab === k ? ' on' : ''}" data-stab="${k}">${ic(icon)}${label}</button>`;
   const body = tab === 'avisos' ? settingsAvisos() : tab === 'categorias' ? settingsCats() : tab === 'tarefas' ? settingsTasks() : settingsConta();
-  root.innerHTML = `${backToMore()}<div class="cfg"><nav class="cnav"><h1>Ajustes</h1>${cn('avisos', 'bell', 'Avisos')}${cn('categorias', 'tag', 'Categorias')}${cn('tarefas', 'cal', 'Tarefas e dias')}${cn('conta', 'user', 'Conta')}</nav><div class="cbody"><div class="wrap">${body}</div></div></div>`;
+  root.innerHTML = `${backToMore()}<div class="cfg"><nav class="cnav"><h1>Ajustes</h1>${cn('avisos', 'bell', 'Avisos')}${cn('categorias', 'tag', 'Categorias')}${cn('tarefas', 'cal', 'Tarefas e dias')}${cn('conta', 'user', 'Conta')}${buildTag()}</nav><div class="cbody"><div class="wrap">${body}</div></div></div>`;
 }
 const swBtn = (key, on, label) => `<button class="sw${on ? ' on' : ''}" data-pref-sw="${key}" role="switch" aria-checked="${!!on}" aria-label="${label}"></button>`;
 const chipsSel = (key, opts, cur) => `<div class="chips">${opts.map(([v, l]) => `<button class="${String(cur) === String(v) ? 'on' : ''}" data-pref="${key}" data-val="${v}">${l}</button>`).join('')}</div>`;

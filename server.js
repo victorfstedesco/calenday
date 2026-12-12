@@ -11,6 +11,18 @@ const settingsRoutes = require('./routes/settings');
 const notifier = require('./services/notifier');
 
 const app = express();
+
+// Versão e build mostradas no app (Mais / Ajustes). A versão vem do package.json; o build é o commit no ar.
+const BUILD = (() => {
+  const v = require('./package.json').version;
+  let commit = '', date = '';
+  try {
+    const { execSync } = require('child_process');
+    const out = execSync('git log -1 --format=%h_%cs', { cwd: __dirname, stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
+    [commit, date] = out.split('_');
+  } catch (e) { /* sem git: só a versão */ }
+  return { version: v, commit, date };
+})();
 const PORT = process.env.PORT || 3000;
 
 // Atrás do nginx: necessário para cookies "secure" funcionarem
@@ -31,6 +43,7 @@ app.use(cookieParser());
 app.use('/uploads', express.static(path.join(__dirname, 'uploads'), { maxAge: '7d' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
+app.get('/api/version', (req, res) => res.json(BUILD));
 app.use('/api/auth', authRoutes);
 app.use('/api/items', itemRoutes);
 app.use('/api/push', pushRoutes);

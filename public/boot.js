@@ -625,7 +625,9 @@ $('ring').addEventListener('click', e => {
   const s = e.target.closest('[data-slot]');
   if (s) return pickSlot(Number(s.dataset.slot));
   const d = e.target.closest('[data-dayc]');
-  if (d && d.dataset.dayc) return NT.ring.field === 'due' ? setDue(d.dataset.dayc) : setNT({ day: d.dataset.dayc });
+  if (d && d.dataset.dayc) return NT.ring.field === 'due' ? setDue(d.dataset.dayc) : NT.ring.yearly ? setYearDay(d.dataset.dayc) : setNT({ day: d.dataset.dayc });
+  const md = e.target.closest('[data-mday]');
+  if (md) return setMonthDay(Number(md.dataset.mday));
   const m = e.target.closest('[data-mnav]');
   if (m && !m.disabled) { const x = parse(NT.ring.month); NT.ring.month = ymd(new Date(x.getFullYear(), x.getMonth() + Number(m.dataset.mnav), 1)); return paintRing(); }
 });
@@ -672,6 +674,7 @@ async function start() {
   $('auth').classList.add('hidden'); $('app').classList.remove('hidden');
   await loadItems();
   render();
+  api('/version').then(b => { S.build = b; if (S.view === 'more' || S.view === 'settings') render(); }).catch(() => {});
   setupPush();
   rollToUndated();
   openFromLink();

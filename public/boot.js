@@ -674,6 +674,7 @@ async function start() {
   $('auth').classList.add('hidden'); $('app').classList.remove('hidden');
   await loadItems();
   render();
+  api('/version').then(b => { S.build = b; if (S.view === 'more' || S.view === 'settings') render(); }).catch(() => {});
   setupPush();
   rollToUndated();
   openFromLink();

@@ -159,8 +159,18 @@ function renderMore(root) {
   h += `<div class="mgrp">${row('data-go="done"', 'done', 'Concluídas', `${doneToday} hoje`)}${row('data-more="avisos"', 'bell', 'Avisos', S.pushOn ? 'ligados' : '')}${row('data-more="tarefas"', 'gear', 'Ajustes')}</div>`;
   if (!isStandalone()) h += `<div class="mgrp">${row('data-act="install"', 'dl', 'Instalar o Calenday', '<span class="new">novo</span>')}</div>`;
   h += `<div class="mgrp">${row('data-more="conta"', 'user', 'Conta')}</div>`;
+  h += buildTag();
   h += '</div>';
   root.innerHTML = h;
+}
+/* versão e build no ar: "Calenday 1.5.0 · build 23fb537 · 11 dez 2026" */
+function buildTag() {
+  const b = S.build;
+  if (!b) return '';
+  let t = `Calenday ${esc(b.version)}`;
+  if (b.commit) t += ` · build ${esc(b.commit)}`;
+  if (b.date) { const [y, m, d] = b.date.split('-').map(Number); t += ` · ${d} ${['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'][m - 1]} ${y}`; }
+  return `<p class="build">${t}</p>`;
 }
 const backToMore = () => isMob() ? `<button class="mback" data-go="more">${ic('left', 's14')}Mais</button>` : '';
 

@@ -297,6 +297,15 @@ const daysLabel = days => {
   const names = days.slice().sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7)).map(d => DOW[d]);
   return names.length > 1 ? cap(names.slice(0, -1).join(', ') + ' e ' + names.slice(-1)) : cap(names[0] || '');
 };
+/* Repete escolhe o dia; o Dia da tarefa vira a primeira vez que cai nele (a partir de from) */
+function nextMonthDay(n, from) {
+  const f = parse(from);
+  for (let i = 0; i < 14; i++) {
+    const x = new Date(f.getFullYear(), f.getMonth() + i, n);
+    if (x.getDate() === n && ymd(x) >= from) return ymd(x);
+  }
+  return from;
+}
 function repeatLabel(it) {
   const r = it.repeat || 'none';
   const days = Recurrence.daysOf(r);

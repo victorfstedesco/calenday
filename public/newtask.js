@@ -1,7 +1,7 @@
 /* ==========================================================
    Calenday — Nova tarefa (anel de 8 fatias) e Ações rápidas (⌘K)
    ========================================================== */
-const NT = { open: false, day: null, cat: null, due: null, repeat: 'none', target: null, drawer: false, sec: null, ring: null };
+const NT = { open: false, day: null, dayFromRep: false, cat: null, due: null, repeat: 'none', target: null, drawer: false, sec: null, ring: null };
 let ntEditor = null;
 
 /* ---------- geometria do anel (Cape · desk-dia4) ---------- */
@@ -91,8 +91,8 @@ function ringSlots() {
   out[9] = { t: 'N× por dia', s: NT.repeat === 'daily' && NT.target > 1 ? `${NT.target}× por dia` : 'água, remédio', sel: NT.repeat === 'daily' && NT.target > 1, run: () => { NT.ring.sub = 'xday'; paintRing(); } };
   out[6] = { t: 'N× semana', s: NT.repeat === 'xweek' ? `${NT.target || 1}× por semana` : 'qualquer dia', sel: NT.repeat === 'xweek', run: () => { NT.ring.sub = 'xweek'; paintRing(); } };
   out[3] = { t: 'Seg·qua·sex', s: 'dias fixos', sel: NT.repeat === 'days:1,3,5', run: () => setRepeat('days:1,3,5') };
-  out[2] = { t: 'Todo mês', s: `dia ${d.getDate()}`, sel: NT.repeat === 'monthly', run: () => setRepeat('monthly') };
-  out[1] = { t: 'Todo ano', s: `${d.getDate()} ${MON[d.getMonth()]}`, sel: NT.repeat === 'yearly', run: () => setRepeat('yearly') };
+  out[2] = { t: 'Todo mês', s: NT.repeat === 'monthly' ? `dia ${d.getDate()}` : 'escolher dia', sel: NT.repeat === 'monthly', run: () => { NT.ring.sub = 'mday'; paintRing(); } };
+  out[1] = { t: 'Todo ano', s: NT.repeat === 'yearly' ? `${d.getDate()} ${MON[d.getMonth()]}` : 'escolher dia', sel: NT.repeat === 'yearly', run: () => { NT.ring.yearly = true; openMonthRing(); } };
   out[4] = { t: 'Personalizar', s: days && NT.repeat !== 'days:1,3,5' ? daysLabel(days) : 'dias da semana', soft: true, sel: !!days && NT.repeat !== 'days:1,3,5', run: () => { NT.ring.sub = 'days'; NT.ring.days = new Set(days || []); paintRing(); } };
   out[7] = { t: 'Não repete', s: 'uma vez', soft: true, sel: NT.repeat === 'none', run: () => setRepeat('none') };
   return { ctx: ['Repete', ntRepeatLabel() || 'Não repete'], out };
@@ -155,12 +155,32 @@ function monthRingSvg() {
   }
   return `${ringBase()}${g}</svg>`;
 }
+/* Todo mês: os dias 1–31 em volta do anel, sem mês nem passado */
+function mdayRingSvg() {
+  const cur = NT.repeat === 'monthly' && NT.day ? parse(NT.day).getDate() : 0;
+  let g = '';
+  for (let i = 1; i <= 31; i++) {
+    const a = (i - 1) * 360 / 31;
+    const [x, y] = ringPt(a, G.band);
+    const sel = i === cur;
+    g += `<g class="dayc" data-mday="${i}"><circle cx="${x}" cy="${y}" r="${G.dayR}" fill="${sel ? '#2F8A57' : 'transparent'}"/>
+      <text x="${x}" y="${y + G.dayFs / 3}" text-anchor="middle" font-size="${G.dayFs}" font-weight="${sel ? 700 : 600}" fill="${sel ? '#fff' : '#1D2A22'}">${i}</text></g>`;
+  }
+  return `${ringBase()}${g}</svg>`;
+}
+/* de onde contar a primeira vez: o Dia que a pessoa escolheu (se for futuro) ou hoje */
+const repFrom = () => NT.day && NT.day > todayStr() && !NT.dayFromRep ? NT.day : todayStr();
+function setMonthDay(n) { NT.day = nextMonthDay(n, repFrom()); NT.dayFromRep = true; setRepeat('monthly'); }
+function setYearDay(ds) { NT.day = ds; NT.dayFromRep = true; setRepeat('yearly'); }
 function paintRing() {
   const w = $('ring');
   if (!NT.ring) { w.classList.remove('show'); setTimeout(() => { if (!NT.ring) w.classList.add('hidden'); }, 180); paintNT(); return; }
   w.classList.remove('hidden');
   setGeo();
-  if (NT.ring.sub === 'month') {
+  if (NT.ring.sub === 'mday') {
+    const cur = NT.repeat === 'monthly' && NT.day ? parse(NT.day).getDate() : 0;
+    w.innerHTML = mdayRingSvg() + `<div class="ctx"><small>Todo mês</small><b>${cur ? `Dia ${cur}` : 'Dia'}</b></div>`;
+  } else if (NT.ring.sub === 'month') {
     const m = parse(NT.ring.month);
     const now = new Date();
     const atNow = m.getFullYear() === now.getFullYear() && m.getMonth() === now.getMonth();
@@ -189,7 +209,7 @@ function openMonthRing() {
   paintRing();
 }
 function pickSlot(k) {
-  if (!NT.ring || NT.ring.sub === 'month') return;
+  if (!NT.ring || NT.ring.sub === 'month' || NT.ring.sub === 'mday') return;
   const s = NT.ring.slots && NT.ring.slots[k];
   if (s && s.run && !s.empty) s.run();
 }
@@ -234,6 +254,7 @@ function addDueStep(k) { NT.dueSteps = [...(NT.dueSteps || []), k]; NT.due = nul
 function popDueStep() { if (NT.dueSteps && NT.dueSteps.length) { NT.dueSteps = NT.dueSteps.slice(0, -1); paintRing(); } }
 function setNT(patch) {
   Object.assign(NT, patch);
+  if ('day' in patch) NT.dayFromRep = false;
   if ('day' in patch && NT.due && !NT.dueSteps && NT.day && NT.day > NT.due) NT.due = null;
   if ('day' in patch && NT.day === '') { NT.due = null; NT.dueSteps = null; NT.repeat = 'none'; NT.target = null; }
   closeRing();
@@ -246,6 +267,7 @@ function setDue(ds) {
 }
 function setRepeat(rep, target = null) {
   NT.repeat = rep; NT.target = target;
+  if (NT.dayFromRep && rep !== 'monthly' && rep !== 'yearly') { NT.day = todayStr(); NT.dayFromRep = false; }
   if (rep !== 'none') { if (!NT.day) NT.day = todayStr(); NT.due = null; NT.dueSteps = null; }
   closeRing();
 }

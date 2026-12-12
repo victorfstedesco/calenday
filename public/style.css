@@ -1310,3 +1310,9 @@ body.ready .splash{opacity:0;visibility:hidden;pointer-events:none}
 .dayh{border-top:12px solid var(--side);box-shadow:inset 0 1px 0 var(--hair-2),inset 0 -1px 0 var(--hair-2)}
 .gh.dayh{padding-top:18px;box-shadow:inset 0 1px 0 var(--hair-2)}
 .coll.dayh{border-top-width:8px}
+
+/* Repete · Todo mês (1–31) e Escolher dias */
+.pop .gridp.mday{grid-template-columns:repeat(7,1fr)}
+.pop .gridp.mday button{padding:7px 0;font-variant-numeric:tabular-nums}
+.pop .gridp.wdays{grid-template-columns:repeat(7,1fr)}
+.pop .gridp.wdays button{padding:8px 0}

@@ -467,18 +467,65 @@ function openDuePop(anchor, it) {
 }
 function repeatMenuHtml(cur, target, day) {
   const d = day ? parse(day) : new Date();
-  const rows = [['none', 'Não repete'], ['daily', 'Todo dia'], ['xday', 'N× por dia'], ['weekdays', 'Seg a sex'], ['weekly', `Toda ${DOW_LONG[d.getDay()]}`], ['xweek', 'N× por semana'], ['days:1,3,5', 'Seg · qua · sex'], ['monthly', `Todo dia ${d.getDate()}`], ['yearly', 'Todo ano']];
-  const isOn = k => k === 'xday' ? cur === 'daily' && target > 1 : k === 'daily' ? cur === 'daily' && !(target > 1) : cur === k;
-  return `<div class="h"><span>Repete</span></div>${rows.map(([k, l], i) => optRow(k, l, k === 'xday' && isOn(k) ? `${target}× por dia` : k === 'xweek' && isOn(k) ? `${target || 1}× por semana` : '', String(i), '', isOn(k))).join('')}`;
+  const days = Recurrence.daysOf(cur);
+  const rows = [['none', 'Não repete'], ['daily', 'Todo dia'], ['xday', 'N× por dia'], ['weekdays', 'Seg a sex'], ['weekly', `Toda ${DOW_LONG[d.getDay()]}`], ['xweek', 'N× por semana'], ['days', 'Escolher dias'], ['monthly', 'Todo mês'], ['yearly', 'Todo ano']];
+  const isOn = k => k === 'xday' ? cur === 'daily' && target > 1 : k === 'daily' ? cur === 'daily' && !(target > 1) : k === 'days' ? !!days : cur === k;
+  const sub = k => !isOn(k) ? (k === 'monthly' || k === 'yearly' ? 'escolher dia' : '')
+    : k === 'xday' ? `${target}× por dia` : k === 'xweek' ? `${target || 1}× por semana` : k === 'days' ? daysLabel(days)
+    : k === 'monthly' ? `dia ${d.getDate()}` : k === 'yearly' ? `${d.getDate()} ${MON[d.getMonth()]}` : '';
+  return `<div class="h"><span>Repete</span></div>${rows.map(([k, l], i) => optRow(k, l, sub(k), String(i), '', isOn(k))).join('')}`;
 }
 function openNPop(anchor, title, from, to, cur, onPick) {
   const ns = []; for (let i = from; i <= to; i++) ns.push(i);
   openPop(anchor, `<div class="h"><span>${title}</span></div><div class="gridp">${ns.map(n => `<button class="${cur === n ? 'on' : ''}" data-pick="${n}" data-key="${n}">${n}×</button>`).join('')}</div>`, v => { closePop(); onPick(Number(v)); });
 }
-function openRepeatPop(anchor, it) {
-  openPop(anchor, repeatMenuHtml(it.repeat || 'none', it.target, it.start_date), v => {
+/* saindo de Todo mês/ano com o Dia lá na frente, as outras repetições voltam a contar de hoje */
+const reanchor = it => (it.repeat === 'monthly' || it.repeat === 'yearly') && it.start_date > todayStr();
+/* Todo mês: grade 1–31. O Dia da tarefa vira a próxima vez que cai nesse dia */
+function openMonthDayPop(anchor, it) {
+  const t = todayStr();
+  const cur = it.repeat === 'monthly' && it.start_date ? parse(it.start_date).getDate() : 0;
+  const ns = []; for (let i = 1; i <= 31; i++) ns.push(i);
+  openPop(anchor, `<div class="h"><span>Todo mês</span><span>dia</span></div><div class="gridp mday">${ns.map(n => `<button class="${cur === n ? 'on' : ''}" data-pick="${n}">${n}</button>`).join('')}</div>`, v => {
     closePop();
-    const base = isUndated(it) ? { start_date: todayStr(), end_date: todayStr() } : {};
+    const from = it.start_date && it.start_date > t && !isRepeating(it) ? it.start_date : t;
+    const ds = nextMonthDay(Number(v), from);
+    patchItem(it.id, { start_date: ds, end_date: ds, repeat: 'monthly', target: null }, `Todo dia ${v} · começa ${dayWord(ds)}`);
+  });
+}
+/* Escolher dias da semana (vale também para um dia só: "toda segunda") */
+function openWeekDaysPop(anchor, it) {
+  const sel = new Set(Recurrence.daysOf(it.repeat) || (it.repeat === 'weekly' && it.start_date ? [parse(it.start_date).getDay()] : []));
+  const order = [1, 2, 3, 4, 5, 6, 0];
+  const pop = openPop(anchor, `<div class="h"><span>Escolher dias</span><span class="dv"></span></div><div class="gridp wdays">${order.map(w => `<button class="${sel.has(w) ? 'on' : ''}" data-pick="d:${w}">${cap(DOW[w])}</button>`).join('')}</div>
+    <div class="pfoot"><span></span><button class="btn dark" data-pick="ok">Salvar</button></div>`, (v, b) => {
+    if (v.startsWith('d:')) {
+      const w = Number(v.slice(2));
+      sel.has(w) ? sel.delete(w) : sel.add(w);
+      b.classList.toggle('on', sel.has(w));
+      return paint();
+    }
+    closePop();
+    const base = isUndated(it) || reanchor(it) ? { start_date: todayStr(), end_date: todayStr() } : {};
+    const fix = hasDateDue(it) ? { end_date: it.start_date } : {};
+    const rep = !sel.size ? 'none' : sel.size === 7 ? 'daily' : `days:${[...sel].sort().join(',')}`;
+    patchItem(it.id, { ...(rep === 'none' ? {} : { ...base, ...fix }), repeat: rep, target: null });
+  });
+  const paint = () => { pop.querySelector('.dv').textContent = sel.size ? daysLabel([...sel]) : ''; };
+  paint();
+}
+function openRepeatPop(anchor, it) {
+  const pop = openPop(anchor, repeatMenuHtml(it.repeat || 'none', it.target, it.start_date), v => {
+    if (v === 'yearly') {
+      const t = todayStr();
+      return openCalStep(pop, { title: 'Todo ano', mode: 'day', cur: it.repeat === 'yearly' && it.start_date >= t ? it.start_date : null, btn: 'Repetir',
+        onDone: ds => { closePop(); patchItem(it.id, { start_date: ds, end_date: ds, repeat: 'yearly', target: null }, `Todo ano · ${dayWord(ds)}`); },
+        onBack: () => openRepeatPop(anchor, it) });
+    }
+    closePop();
+    if (v === 'monthly') return openMonthDayPop(anchor, it);
+    if (v === 'days') return openWeekDaysPop(anchor, it);
+    const base = isUndated(it) || reanchor(it) ? { start_date: todayStr(), end_date: todayStr() } : {};
     const fix = hasDateDue(it) ? { end_date: it.start_date } : {};
     if (v === 'xday') return openNPop(anchor, 'Quantas vezes por dia?', 2, 10, perDay(it), n => patchItem(it.id, { ...base, ...fix, repeat: 'daily', target: n }));
     if (v === 'xweek') return openNPop(anchor, 'Quantas vezes por semana?', 1, 6, it.target || 1, n => patchItem(it.id, { ...base, ...fix, repeat: 'xweek', target: n > 1 ? n : null }));

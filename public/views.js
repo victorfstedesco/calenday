@@ -413,10 +413,7 @@ function timelineHtml(ds, list) {
     h += `<span class="free" style="left:${pct(a) + .4}%;width:calc(${pct(b) - pct(a)}% - 6px)">livre · ${fmtDur(b - a)}</span>`;
   });
   let lane2 = '';
-  for (const it of list.filter(perDay)) {
-    const n = perDay(it), got = countOn(it, ds), step = span / n;
-    for (let i = 0; i < n; i++) lane2 += `<span class="drop${i < got ? ' ok' : ''}" data-act="drop-inc" data-id="${it.id}" data-ds="${ds}" style="left:${pct(m0 + step * (i + .5))}%" title="${esc(it.title)} · ${i + 1} de ${n}">${i < got ? CHECK : ''}</span>`;
-  }
+  /* as bolinhas de "N vezes ao dia" ficam só na linha da tarefa, fora da linha do tempo */
   for (const it of list.filter(x => hasTimeDue(x) && !perDay(x))) {
     const c = catOf(it);
     lane2 += `<button class="flag${isDone(it, ds) ? ' done' : ''}" data-open="${it.id}" data-ds="${ds}" style="left:${pct(toMin(it.time))}%;background:${c.t};color:${c.c}">${ic('flag', 's12')}${esc(it.title)} · até ${it.time}</button>`;

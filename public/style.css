@@ -1310,12 +1310,153 @@ body.ready .splash{opacity:0;visibility:hidden;pointer-events:none}
 .gh.gtog .l{align-items:center}
 .gh.gtog .chev{color:var(--ink-3);transform:rotate(90deg);transition:transform 160ms var(--ease-out)}
 @media (hover:hover){.gh.gtog:hover .chev{color:var(--ink)}}
-.dayh{border-top:12px solid var(--side);box-shadow:inset 0 1px 0 var(--hair-2),inset 0 -1px 0 var(--hair-2)}
-.gh.dayh{padding-top:18px;box-shadow:inset 0 1px 0 var(--hair-2)}
-.coll.dayh{border-top-width:8px}
 
 /* Repete · Todo mês (1–31) e Escolher dias */
 .pop .gridp.mday{grid-template-columns:repeat(7,1fr)}
 .pop .gridp.mday button{padding:7px 0;font-variant-numeric:tabular-nums}
 .pop .gridp.wdays{grid-template-columns:repeat(7,1fr)}
 .pop .gridp.wdays button{padding:8px 0}
+
+/* ============ Lista mais limpa (15 dez) ============
+   Sem faixas cinzas: cada dia é um título com espaço em cima, as tarefas são as linhas.
+   Dia recolhido é só o título (sem bolinha, sem ícone), então não parece tarefa. */
+@media (min-width:900px){
+.gh{padding-top:36px;padding-bottom:12px}
+.gh .l{font-size:17px;font-weight:650;letter-spacing:-.015em;gap:10px}
+.gh .l small{font-size:13.5px;font-weight:450}
+.gh .l .n{font-size:13px;font-weight:500}
+.gh+.row,.gh+.rows>.row:first-child{box-shadow:inset 0 1px 0 var(--hair),inset 0 -1px 0 var(--hair-2)}
+.row{padding-top:12px;padding-bottom:12px}
+.t{font-size:15px}
+.gh.gtog{cursor:pointer;text-align:left}
+.gh.gtog .l{align-items:center}
+.gh.gtog.shut .chev{transform:none}
+.coll.dayh{box-shadow:none;padding-top:28px;padding-bottom:6px;height:auto;font-size:17px;font-weight:650;letter-spacing:-.015em}
+.coll.dayh .l small{font-size:13.5px;font-weight:450;color:var(--ink-3);letter-spacing:0}
+.coll.dayh .chev{color:var(--ink-3)}
+.coll.dayh .r{font-size:13px;font-weight:450;color:var(--ink-3);letter-spacing:0}
+.coll.dayh+.coll.dayh{padding-top:14px}
+.add{box-shadow:none;padding-top:10px;padding-bottom:10px}
+}
+/* Ficou sem marcar */
+.gh.miss .l{color:var(--ink)}
+.gh.miss .l .n{color:var(--red);font-weight:600}
+.missed .mrow .m{gap:5px}
+.mdays{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.md{display:inline-flex;align-items:center;gap:7px;height:30px;padding:0 11px 0 6px;box-shadow:inset 0 0 0 1px var(--hair);font-size:13px;font-weight:500;color:var(--ink-2);white-space:nowrap;background:var(--surface)}
+.md .chk{width:18px;height:18px}
+.md .chk.done{background:var(--saude)}
+@media (hover:hover){.md:hover{box-shadow:inset 0 0 0 1px var(--saude)}}
+.gh.gtog{cursor:pointer;text-align:left}
+.gh.gtog.shut .chev{transform:none}
+@media (min-width:900px){.gh.gtog .chev,.coll.dayh .chev{margin-left:-23px}}
+
+/* ============ Semana (15 dez): dias bem divididos, tudo é linha ============ */
+.week .col{box-shadow:inset -1px 0 0 var(--hair)}
+.week .col:last-child{box-shadow:none}
+.week .col .wdh{box-shadow:inset 0 -1px 0 var(--hair)}
+.week .items{box-shadow:none}
+/* compromisso com hora: linha como as outras, com a cor só na marca da esquerda */
+.wev{background:transparent;box-shadow:inset 3px 0 0 var(--cc),inset 0 -1px 0 var(--hair-2);padding-left:14px}
+.col.today .wev{background:transparent}
+.wev .x b{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.3}
+.wev .x small{color:var(--ink-3);opacity:1}
+/* dia que passou: repetição sem marcar */
+.tk.late{background:transparent}
+.tk.late .x b{color:var(--ink-2)}
+.tk.late .chk{box-shadow:inset 0 0 0 1.5px var(--red);opacity:.8}
+.tk.late .x small::before{content:"sem marcar";color:var(--red);font-weight:500;margin-right:2px}
+.tk.late .x small > *:not(.dot){display:none}
+.col.past .tk:not(.done):not(.late){opacity:.6}
+.week .col{background:var(--surface)}
+.week .col.today{background:linear-gradient(180deg,rgba(47,138,87,.035),rgba(47,138,87,0) 240px),var(--surface)}
+.week .tk{background:transparent}
+.wev{flex-direction:column;gap:3px}
+.wev .tm2{display:flex;gap:4px;align-items:baseline;min-width:0;padding:0;font-size:12px}
+.wev .tm2 i{font-style:normal;font-weight:450;color:var(--ink-3)}
+.wev .x b{font-size:13.5px}
+
+/* ============ Dia (15 dez): mesma linguagem da Lista e da Semana ============
+   Linha do tempo é uma faixa reta entre divisórias; compromisso é bloco reto com a cor na borda;
+   à direita, linhas em vez de cartões. */
+.tl{margin:0;border-radius:0;background:var(--surface);box-shadow:inset 0 1px 0 var(--hair),inset 0 -1px 0 var(--hair);height:178px}
+.tl .in{left:56px;right:56px}
+.tl .vl{background:var(--hair-2)}
+.tl .ev{border-radius:0;padding:8px 10px 8px 12px}
+.tl .free{border-radius:0;box-shadow:none;background:repeating-linear-gradient(135deg,transparent 0 6px,rgba(29,42,34,.03) 6px 12px)}
+.tl .flag{border-radius:0}
+.tl .now span{border-radius:0}
+.cols{margin-top:0;box-shadow:none}
+.fitbar{border-radius:0}
+.fitbar i{border-radius:0}
+.fitleg em{border-radius:0}
+.nxc{border-radius:0;box-shadow:inset 0 1px 0 var(--hair-2),inset 0 -1px 0 var(--hair-2);padding:12px 0}
+.rgt .tm .r2{border-radius:0}
+@media (max-width:1200px){.tl .in{left:40px;right:40px}}
+/* Histórico: dias que passaram dá para marcar ali (cantos retos) */
+.mo{border-radius:0}
+.mo.tap{cursor:pointer}
+@media (hover:hover){.mo.tap:hover{background:var(--canvas)}.mo.tap:hover i{box-shadow:inset 0 0 0 1.5px var(--saude)}.mo.tap.ok:hover i{box-shadow:none}}
+/* blocos selecionados juntos (arrastar por cima ou ⌘A duas vezes) */
+.ed-block.ed-sel{background:color-mix(in srgb,var(--saude) 12%,transparent)}
+.ed.ed-selecting .ed-text{caret-color:transparent}
+
+/* ============ Notas (15 dez): várias, abrem e fecham, fotos em faixa ============ */
+#dt-notes .sech{align-items:center}
+.nadd{display:inline-flex;gap:6px;align-items:center;height:28px;padding:0 10px;font-size:13px;font-weight:500;color:var(--ink-2);box-shadow:inset 0 0 0 1px var(--hair)}
+@media (hover:hover){.nadd:hover{color:var(--ink);box-shadow:inset 0 0 0 1px rgba(29,42,34,.25)}}
+.notes{display:flex;flex-direction:column}
+.note{box-shadow:inset 0 -1px 0 var(--hair-2)}
+.notes .note:first-child{box-shadow:inset 0 1px 0 var(--hair-2),inset 0 -1px 0 var(--hair-2)}
+.nh{display:flex;align-items:center;gap:8px;min-height:46px;cursor:pointer}
+.nh .chev{color:var(--ink-3);flex-shrink:0;transition:transform 160ms var(--ease-out)}
+.note.open .nh .chev{transform:rotate(90deg)}
+.ntitle{flex:1;min-width:0;border:0;outline:0;background:none;padding:0;font:inherit;font-size:14.5px;font-weight:600;color:var(--ink);text-overflow:ellipsis}
+.ntitle::placeholder{color:var(--ink-3);font-weight:500}
+.note:not(.open) .ntitle{cursor:pointer;font-weight:500}
+.nmeta{font-size:12.5px;color:var(--ink-3);white-space:nowrap}
+.note.open .nmeta{display:none}
+.nact{display:flex;gap:2px;opacity:0;transition:opacity 100ms ease}
+.note.open .nact,.nh:focus-within .nact{opacity:1}
+@media (hover:hover){.nh:hover .nact{opacity:1}}
+.nact .ib2{width:28px;height:28px}
+.nbody{padding:2px 0 16px 22px}
+.nbody.drop{background:color-mix(in srgb,var(--saude) 6%,transparent);box-shadow:inset 0 0 0 1.5px rgba(47,138,87,.4)}
+.nbody .ed{min-height:26px}
+.nphotos{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.nph{position:relative;width:84px;height:84px;flex-shrink:0;background:var(--canvas);box-shadow:inset 0 0 0 1px var(--hair)}
+.nph img{width:100%;height:100%;object-fit:cover;display:block;cursor:zoom-in}
+.nphx{position:absolute;top:4px;right:4px;width:22px;height:22px;display:grid;place-items:center;background:rgba(29,42,34,.72);color:#fff;opacity:0;transition:opacity 100ms ease}
+.nphx .i{width:11px;height:11px}
+@media (hover:hover){.nph:hover .nphx{opacity:1}}
+@media (hover:none){.nphx{opacity:1}}
+.nph.add{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;font-size:12px;font-weight:500;color:var(--ink-3);background:none;box-shadow:inset 0 0 0 1px var(--hair);cursor:pointer}
+@media (hover:hover){.nph.add:hover{color:var(--ink);box-shadow:inset 0 0 0 1px var(--saude)}}
+/* uma nota só, sem título: só o texto (e as fotos, se tiver) */
+.nadds{display:flex;gap:6px}
+.note.bare,.notes .note.bare:first-child{box-shadow:none}
+.note.bare .nh{display:none}
+.note.bare .nbody{padding-left:0;padding-top:0}
+.note.bare .nphotos:not(:has(.nph:not(.add))){display:none}
+@media (max-width:899px){.gh.miss .r{display:none}.gh.miss .l small{display:none}.missed .mrow{flex-wrap:wrap}.missed .mdays{width:100%;justify-content:flex-start;padding-bottom:4px}}
+/* linha do tempo com zoom: corre de lado como um carrossel e acompanha a linha do agora */
+.tlw{position:relative;flex-shrink:0}
+.tl{overflow-x:auto;overflow-y:hidden;scrollbar-width:none;overscroll-behavior-x:contain}
+.tl::-webkit-scrollbar{display:none}
+.tl .in{left:28px;right:auto}
+.tl .in::after{content:"";position:absolute;left:100%;top:0;width:28px;height:1px}
+.tl.dragging{cursor:grabbing;user-select:none}
+.tl .ev{padding:7px 10px 7px 12px;justify-content:flex-start;background:var(--ct)}
+.tl .ev .lb{display:flex;flex-direction:column;gap:2px;min-width:0}
+.tl .ev .lb b{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:13px;line-height:1.25}
+.tl .ev .lb small{font-size:11.5px}
+.tl .free{z-index:0}
+.tl .lane2 .drop{top:6px}
+.tl .ev{z-index:3}
+.tlnav{position:absolute;top:50%;margin-top:-16px;width:32px;height:32px;display:grid;place-items:center;background:var(--surface);box-shadow:0 0 0 1px var(--hair),0 2px 8px rgba(29,42,34,.08);color:var(--ink-2);z-index:5;cursor:pointer;transition:opacity .15s}
+.tlnav.l{left:8px}.tlnav.r{right:8px}
+.tlnav:hover{color:var(--ink)}
+.tlw.at-start .tlnav.l,.tlw.at-end .tlnav.r{opacity:0;pointer-events:none}
+.tlnow{position:absolute;top:8px;right:8px;padding:3px 8px;font-size:11.5px;font-weight:600;background:var(--red);color:#fff;z-index:5;cursor:pointer;opacity:0;pointer-events:none;transition:opacity .15s}
+.tlw.away .tlnow{opacity:1;pointer-events:auto}
+@media (max-width:899px){.tlnav{display:none}}

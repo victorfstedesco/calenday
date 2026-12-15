@@ -198,6 +198,18 @@ function isDone(it, ds) {
   if (isRepeating(it)) return c.includes(ds);
   return c.length > 0;
 }
+/* dias anteriores em que uma repetição ficou sem marcar (até 7 dias para trás, desde que começou).
+   N× por dia e N× por semana ficam de fora: lá a conta é do dia ou da semana. */
+function missedDays(it, back = 7) {
+  if (!isRepeating(it) || perDay(it) || it.repeat === 'xweek' || isUndated(it)) return [];
+  const t = todayStr(), out = [];
+  for (let i = 1; i <= back; i++) {
+    const d = shift(t, -i);
+    if (d < it.start_date) break;
+    if (occursOn(it, d) && !(it.completions || []).includes(d)) out.push(d);
+  }
+  return out;
+}
 const doneDate = it => (it.completions || []).slice().sort().pop();
 /* hora em que foi dado como feito (Feita às 07:40) */
 function doneAt(it, ds) {

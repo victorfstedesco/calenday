@@ -5,9 +5,10 @@
    Digitar NUNCA recria o DOM, então o cursor nunca pula. O DOM só é
    reconciliado quando a estrutura muda (criar, remover, reordenar).
    ========================================================== */
-function createEditor() {
+function createEditor(opts = {}) {
   let blocks = [];        // [{id, type, text, done, src, file, el, textEl, markerEl}]
   let root = null, fileInput = null, onChange = () => {};
+  /* opts.onImages(files): as fotos ficam fora do texto (faixa de fotos da nota) */
 
   const uid = () => 'b' + Math.random().toString(36).slice(2, 9);
 
@@ -20,6 +21,7 @@ function createEditor() {
   };
   /* checklist tem campo próprio no painel da tarefa: não entra pela nota */
   const MENU_ORDER = ['bullet','num','p','img'];
+  const imgFiles = dt => [...((dt && dt.files) || [])].filter(f => /^image\//.test(f.type));
 
   /* ---------- cursor ---------- */
   function caretOffset(el){
@@ -47,7 +49,8 @@ function createEditor() {
   /* ---------- ciclo de vida ---------- */
   function init(rootEl, inputEl, changeCb){
     root = rootEl; fileInput = inputEl; onChange = changeCb || (()=>{});
-    fileInput.addEventListener('change', onFilesPicked);
+    if(fileInput) fileInput.addEventListener('change', onFilesPicked);
+    wireBlockSelection();
     root.addEventListener('click', e => {
       // clicar na área vazia abaixo cria/foca o último bloco de texto
       if(e.target !== root) return;
@@ -346,6 +349,8 @@ function createEditor() {
   /* colar sempre como texto puro, sem trazer formatação */
   function onPaste(e, b){
     e.preventDefault();
+    const pics = imgFiles(e.clipboardData);
+    if(pics.length){ addFiles(pics, indexOf(b)); return; }
     const text = (e.clipboardData || window.clipboardData).getData('text/plain');
     if(!text) return;
     const lines = text.split(/\r?\n/).filter((l,i,a) => l.trim() !== '' || i < a.length-1);
@@ -464,7 +469,7 @@ function createEditor() {
     b.text = before + after;
     b.textEl.textContent = b.text;
 
-    if(type === 'img'){ pendingAt = indexOf(b); fileInput.click(); return; }
+    if(type === 'img'){ pendingAt = indexOf(b); if(opts.onImages) opts.onImages(null); else fileInput.click(); return; }
     setType(b, type);
     focus(b, b.text.length);
   }
@@ -474,7 +479,12 @@ function createEditor() {
   function onFilesPicked(e){
     const files = [...e.target.files].filter(f => /^image\//.test(f.type));
     e.target.value = '';
+    addFiles(files, pendingAt);
+  }
+  function addFiles(files, at0){
+    pendingAt = at0 == null ? null : at0;
     if(!files.length){ pendingAt = null; return; }
+    if(opts.onImages){ pendingAt = null; opts.onImages(files); return; }
 
     const target = pendingAt != null ? blocks[pendingAt] : null;
     const newOnes = files.map(f => make({ type:'img', file:f }));
@@ -533,6 +543,77 @@ function createEditor() {
     });
   }
 
+  /* ---------- selecionar vários blocos e copiar (cada bloco é um campo próprio,
+     então a seleção do navegador não passa de um para o outro) ---------- */
+  let selA = -1, selB = -1, dragFrom = null;
+  const selected = () => selA < 0 ? [] : blocks.slice(Math.min(selA, selB), Math.max(selA, selB) + 1);
+  function paintSel(){
+    const on = new Set(selected());
+    blocks.forEach(b => b.el.classList.toggle('ed-sel', on.has(b)));
+    root.classList.toggle('ed-selecting', on.size > 0);
+  }
+  function clearSel(){ if(selA < 0) return; selA = selB = -1; paintSel(); }
+  function selectRange(a, b){ selA = a; selB = b; window.getSelection().removeAllRanges(); if(document.activeElement && root.contains(document.activeElement)) document.activeElement.blur(); paintSel(); }
+  function textOf(list){
+    let n = 0;
+    return list.filter(b => b.type !== 'img').map(b => {
+      if(b.type === 'num') n++; else n = 0;
+      return (b.type === 'bullet' ? '- ' : b.type === 'num' ? n + '. ' : b.type === 'todo' ? (b.done ? '[x] ' : '[ ] ') : '') + b.text;
+    }).join('\n');
+  }
+  function wireBlockSelection(){
+    root.addEventListener('mousedown', e => {
+      const el = e.target.closest('.ed-block');
+      clearSel();
+      dragFrom = el && e.button === 0 ? blocks.findIndex(b => b.el === el) : null;
+    });
+    root.addEventListener('mousemove', e => {
+      if(dragFrom == null || !(e.buttons & 1)) return;
+      const el = e.target.closest('.ed-block');
+      const i = el ? blocks.findIndex(b => b.el === el) : -1;
+      if(i < 0) return;
+      if(i !== dragFrom || selA >= 0) selectRange(dragFrom, i);
+    });
+    document.addEventListener('mouseup', () => { dragFrom = null; });
+    document.addEventListener('mousedown', e => { if(!root.contains(e.target)) clearSel(); });
+    document.addEventListener('copy', e => {
+      if(selA < 0 || !root.isConnected) return;
+      e.preventDefault();
+      e.clipboardData.setData('text/plain', textOf(selected()));
+    });
+    document.addEventListener('cut', e => {
+      if(selA < 0 || !root.isConnected) return;
+      e.preventDefault();
+      e.clipboardData.setData('text/plain', textOf(selected()));
+      removeSelected();
+    });
+    document.addEventListener('keydown', e => {
+      if(selA < 0 || !root.isConnected) return;
+      if(e.key === 'Escape'){ clearSel(); return; }
+      if(e.key === 'Backspace' || e.key === 'Delete'){ e.preventDefault(); removeSelected(); return; }
+      if((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'a'){ e.preventDefault(); selectRange(0, blocks.length - 1); }
+    });
+    /* ⌘A dentro de um bloco: a primeira vez seleciona o texto do bloco; a segunda, a nota inteira */
+    root.addEventListener('keydown', e => {
+      if(!((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'a') || selA >= 0) return;
+      const b = blocks.find(x => x.textEl === document.activeElement);
+      if(!b) return;
+      const s = window.getSelection();
+      if(b.text && s.toString().length < b.text.length) return;
+      e.preventDefault(); e.stopPropagation();
+      selectRange(0, blocks.length - 1);
+    });
+  }
+  function removeSelected(){
+    const gone = new Set(selected());
+    selA = selB = -1;
+    blocks = blocks.filter(b => !gone.has(b));
+    if(!blocks.length) blocks = [make({ type:'p', text:'' })];
+    mount(); paintSel(); onChange();
+  }
+  function selectAll(){ if(blocks.length) selectRange(0, blocks.length - 1); }
+  function plain(){ return textOf(blocks); }
+
   /* ---------- saída ---------- */
   function serialize(){
     const files = [];
@@ -552,7 +633,7 @@ function createEditor() {
 
   function getBlocks(){ return blocks.map(b => ({ id:b.id, type:b.type, text:b.text, done:b.done, src:b.src })); }
 
-  return { init, load, serialize, addImage, getBlocks, isEmpty: () => !serialize().blocks.length };
+  return { init, load, serialize, addImage, getBlocks, selectAll, plain, isEmpty: () => !serialize().blocks.length };
 }
 
 window.createEditor = createEditor;

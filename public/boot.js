@@ -135,10 +135,15 @@ function rowCtx(el) {
   return { it: byId(Number(r.dataset.id)), ds: r.dataset.ds || '' , row: r };
 }
 document.addEventListener('click', e => {
+  if (e.target.closest && e.target.closest('.tl')?._noClick) return; /* soltou depois de arrastar a linha do tempo */
   const t = e.target;
   if (t.closest('#pop-layer') || t.closest('#nt') || t.closest('#ring') || t.closest('#auth')) return;
   const el = sel => t.closest(sel);
   let b;
+  if ((b = el('[data-note]')) && b.closest('#dt-notes')) {
+    if (b.dataset.note === 'toggle' && t.closest('.ntitle') && !t.closest('.ntitle').readOnly) return;
+    return noteAction(b.dataset.note, t.closest('[data-note]') === b ? b : t);
+  }
   if ((b = el('[data-tact]'))) return todoAction(b);
   if ((b = el('[data-act="check"]'))) { e.stopPropagation(); return toggleCheck(b); }
   if ((b = el('[data-dact]'))) return detailAction(b.dataset.dact, b);
@@ -221,6 +226,12 @@ document.addEventListener('click', e => {
   if ((b = el('[data-mfilter]'))) { S.monthFilter = b.dataset.mfilter; return render(); }
   if ((b = el('[data-ufilter]'))) { S.undatedFilter = b.dataset.ufilter; return render(); }
   if ((b = el('[data-drange]'))) { S.doneRange = b.dataset.drange; return render(); }
+  if ((b = el('[data-hist]')) && S.openItem) {
+    const it = byId(S.openItem.id), d = b.dataset.hist;
+    if (!it) return;
+    const was = isDone(it, d);
+    return setDone(it, d, !was).then(() => { updateGalho(); render(); toast(was ? `${it.title} · ${dayShort(d)} desmarcada` : `${it.title} · feita ${dayShort(d)}`); }).catch(fail);
+  }
   if ((b = el('[data-toggle]'))) {
     const k = b.dataset.toggle;
     const key = k === shift(todayStr(), 1) ? 'x' + k : k;
@@ -233,6 +244,7 @@ document.addEventListener('click', e => {
     S.day = b.dataset.mday; S.openItem = null; return render();
   }
   if ((b = el('[data-open]'))) return openItem(Number(b.dataset.open), b.dataset.ds);
+  if ((b = el('[data-tlnav]'))) return tlNav(b.dataset.tlnav);
   if ((b = el('.tl .in')) && !el('.ev, .flag, .drop')) return timelineClick(e, b);
   if ((b = el('[data-id]')) && !el('#detail .dt') && !el('input, textarea, a, [contenteditable]')) {
     const id = Number(b.dataset.id);

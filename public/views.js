@@ -119,7 +119,7 @@ function rowHtml(it, ds, opts = {}) {
   return `<div class="row${done ? ' done' : ''}${sel ? ' sel' : ''}${sg ? ` rep p${sg.pos}${sg.cur ? ' cur' : ''}` : ''}${opts.cls ? ' ' + opts.cls : ''}" data-id="${it.id}" data-ds="${ds || ''}"${drag ? ' draggable="true"' : ''} style="--cc:${cc(it)}" tabindex="-1">
     <span class="grip">${ic('grip')}</span>
     ${chk}
-    ${catIcon(catKey(it), 36, { alert })}
+    ${catIcon(catKey(it), 32, { alert })}
     <div class="tt"><div class="t"><span class="x">${esc(it.title)}</span>${it.priority === 2 ? ic('flag', 'flag') : ''}</div><div class="m">${rowMeta(it, ds, opts)}</div></div>
     <div class="acts"><button class="ab" data-act="move" title="Mudar dia">${ic('cal', 's14')}</button><button class="ab" data-act="more" title="Mais">${ic('more', 's14')}</button></div>
     ${rowRight(it, ds)}
@@ -133,7 +133,7 @@ function contRowHtml(it, ds) {
   return `<div class="row cont rep p${sg.pos}${sel ? ' sel' : ''}" data-id="${it.id}" data-ds="${dueAnchor(it)}" style="--cc:${cc(it)}" tabindex="-1">
     <span class="grip"></span>
     <button class="chk" data-act="check" aria-label="Concluir">${CHECK}</button>
-    ${catIcon(catKey(it), 36)}
+    ${catIcon(catKey(it), 32)}
     <div class="tt"><div class="t"><span class="x">${esc(it.title)}</span></div><div class="m">${segMeta(it, ds, sg)}</div></div>
     <div class="acts"><button class="ab" data-act="move" title="Mudar dia">${ic('cal', 's14')}</button><button class="ab" data-act="more" title="Mais">${ic('more', 's14')}</button></div>
     <div class="right soft"></div>
@@ -354,7 +354,6 @@ function renderList(root) {
     if (open) {
       h += `<button class="gh gtog dayh" data-toggle="${ds}" aria-expanded="true" aria-label="Recolher"><span class="l">${ic('right', 'chev s14')}${i === 1 ? 'Amanhã' : cap(DOW_LONG[parse(ds).getDay()])}<small>${dayMid(ds)}</small><span class="n">${list.length}</span></span></button>`;
       h += `<div class="rows" data-day="${ds}">${list.map(it => rowHtml(it, ds)).join('')}${cont.map(it => contRowHtml(it, ds)).join('')}</div>`;
-      h += addRow(ds, `Adicionar em ${dayName(ds)}…`);
     } else {
       h += collHtml(ds, dayName(ds), dayMid(ds), list, cont).replace('class="coll"', 'class="coll dayh"');
     }
@@ -387,7 +386,7 @@ function timelineHtml(ds, list) {
   const m0 = h0 * 60, span = Math.max(60, (h1 - h0) * 60);
   const pct = m => Math.max(0, Math.min(100, (m - m0) / span * 100));
   let h = '';
-  const stepH = span > 12 * 60 && innerWidth < 1400 ? 2 : 1; // Cape 7a: uma marca por hora no desktop
+  const stepH = 1; /* com zoom, sempre uma marca por hora */
   for (let hr = h0; hr <= h1; hr += stepH) h += `<span class="hr" style="left:${pct(hr * 60)}%">${pad(hr % 24)}</span><span class="vl" style="left:${pct(hr * 60)}%"></span>`;
   const blocks = blocksOf(list);
   const lanes = [];
@@ -401,7 +400,9 @@ function timelineHtml(ds, list) {
     const it = b.it, c = catOf(it), done = isDone(it, ds);
     const lane = Math.min(b.lane, 1);
     const top = 48 + lane * (60 / nL), hgt = 60 / nL - (nL > 1 ? 2 : 0);
-    h += `<button class="ev${done ? ' done' : ''}" data-open="${it.id}" data-ds="${ds}" style="left:${pct(b.s)}%;width:calc(${Math.max(1.5, pct(b.e) - pct(b.s))}% - 3px);top:${top}px;height:${hgt}px;background:${c.t};--cc:${c.c}" title="${esc(it.title)}"><b>${esc(it.title)}</b>${nL === 1 ? `<small style="color:${c.c}">${it.time}${it.end_time ? ` – ${it.end_time}` : ''}</small>` : ''}</button>`;
+    /* o nome e a hora nunca são cortados: se não cabem no bloco, seguem ao lado dele
+       e o compromisso seguinte desce de linha (layoutTl, depois de desenhar) */
+    h += `<button class="ev${done ? ' done' : ''}" data-open="${it.id}" data-ds="${ds}" style="left:${pct(b.s)}%;width:calc(${Math.max(1.5, pct(b.e) - pct(b.s))}% - 3px);top:${top}px;height:${hgt}px;--ct:${c.t};--cc:${c.c}" title="${esc(it.title)}"><span class="lb"><b>${esc(it.title)}</b><small style="color:${c.c}">${it.time}${it.end_time ? ` – ${it.end_time}` : ''}</small></span></button>`;
   }
   const isToday = ds === todayStr();
   let cur = Math.max(m0, isToday ? nowMin() : m0);
@@ -412,17 +413,16 @@ function timelineHtml(ds, list) {
     h += `<span class="free" style="left:${pct(a) + .4}%;width:calc(${pct(b) - pct(a)}% - 6px)">livre · ${fmtDur(b - a)}</span>`;
   });
   let lane2 = '';
-  for (const it of list.filter(perDay)) {
-    const n = perDay(it), got = countOn(it, ds), step = span / n;
-    for (let i = 0; i < n; i++) lane2 += `<span class="drop${i < got ? ' ok' : ''}" data-act="drop-inc" data-id="${it.id}" data-ds="${ds}" style="left:${pct(m0 + step * (i + .5))}%" title="${esc(it.title)} · ${i + 1} de ${n}">${i < got ? CHECK : ''}</span>`;
-  }
+  /* as bolinhas de "N vezes ao dia" ficam só na linha da tarefa, fora da linha do tempo */
   for (const it of list.filter(x => hasTimeDue(x) && !perDay(x))) {
     const c = catOf(it);
     lane2 += `<button class="flag${isDone(it, ds) ? ' done' : ''}" data-open="${it.id}" data-ds="${ds}" style="left:${pct(toMin(it.time))}%;background:${c.t};color:${c.c}">${ic('flag', 's12')}${esc(it.title)} · até ${it.time}</button>`;
   }
   h += `<div class="lane2">${lane2}</div>`;
   if (isToday && nowMin() >= m0 && nowMin() <= m0 + span) h += `<span class="now" style="left:${pct(nowMin())}%"><span>${hhmm(new Date())}</span></span>`;
-  return `<div class="tl" data-tl="${ds}" data-m0="${m0}" data-span="${span}"><div class="in">${h}</div></div>`;
+  /* zoom: cada hora tem largura fixa e a faixa corre de lado, como um carrossel */
+  return `<div class="tlw"><div class="tl" data-tl="${ds}" data-m0="${m0}" data-span="${span}"><div class="in" style="width:${span / 60 * TL_PXH}px">${h}</div></div>
+    <button class="tlnav l" data-tlnav="-1" aria-label="Horas antes">${ic('left', 's14')}</button><button class="tlnav r" data-tlnav="1" aria-label="Horas depois">${ic('right', 's14')}</button>${isToday ? `<button class="tlnow" data-tlnav="now">Agora</button>` : ''}</div>`;
 }
 function renderDay(root) {
   const ds = S.day;
@@ -456,7 +456,10 @@ function renderDay(root) {
     <span class="gr">${taskMin ? `~${fmtDur(taskMin)} de tarefas` : 'tarefas sem tempo'}</span><span><b class="g">${fmtDur(free) || '0 min'}</b> livres</span></div>`;
   h += timelineHtml(ds, list);
   }
-  let lft = `<div class="gh"><span class="l">Sem hora marcada<span class="n">${pend.length || ''}</span></span><span class="r">${taskMin ? `~${fmtDur(taskMin)}` : ''}</span></div>`;
+  /* Dia igual à Lista: o que tem hora também vira linha, em ordem de horário */
+  const timedP = blocks.map(b => b.it).filter(it => !isDone(it, ds));
+  let lft = timedP.length ? `<div class="gh"><span class="l">Com horário<span class="n">${timedP.length}</span></span></div>${timedP.map(it => rowHtml(it, ds)).join('')}` : '';
+  lft += `<div class="gh"><span class="l">Sem hora marcada<span class="n">${pend.length || ''}</span></span><span class="r">${taskMin ? `~${fmtDur(taskMin)}` : ''}</span></div>`;
   const cont = applyCat(contOn(ds));
   lft += pend.length || cont.length ? pend.map(it => rowHtml(it, ds)).join('') + cont.map(it => contRowHtml(it, ds)).join('') : (st.total ? '' : `<div class="empty sm"><span class="ring">${ic('check')}</span><b>Dia livre</b><p>Clique na linha do tempo para marcar algo.</p></div>`);
   lft += addRow(ds, `Adicionar em ${dn}…`);
@@ -482,6 +485,78 @@ function renderDay(root) {
     <div class="more"><span>${lw === 'livre' ? 'dia livre' : lw === 'quase livre' ? 'dia leve' : lw} · ${tarefas(tmList.length)}</span><button data-go="day" data-day="${tm}">ver →</button></div></div></div>`;
   h += `<div class="cols"><div class="lft">${lft}</div><div class="rgt">${rgt}</div></div>`;
   root.innerHTML = h;
+  layoutTl(root);
+}
+/* linha do tempo com zoom: 1 hora = TL_PXH px. Compromissos que se cruzam vão para linhas diferentes.
+   Hoje, a faixa acompanha a linha do agora; se a pessoa passar a mão, para de acompanhar até ela tocar em "Agora". */
+const TL_PXH = 200;
+const TL = { manual: 0, pos: {} };
+function layoutTl(root) {
+  const tl = root.querySelector('.tl');
+  if (!tl) return;
+  const ds = tl.dataset.tl, isToday = ds === todayStr();
+  /* compromisso curto com nome comprido: o bloco cresce até o nome caber (em até 2 linhas) */
+  tl.querySelectorAll('.ev').forEach(el => {
+    const b = el.querySelector('.lb b');
+    b.style.whiteSpace = 'nowrap';
+    const one = Math.max(b.scrollWidth, el.querySelector('.lb small').scrollWidth) + 24;
+    b.style.whiteSpace = '';
+    if (one > el.offsetWidth) el.style.minWidth = Math.ceil(Math.min(one, Math.max(170, one / 2 + 16))) + 'px';
+  });
+  const evs = [...tl.querySelectorAll('.ev')].map(el => ({ el, x: el.offsetLeft, w: el.offsetWidth })).sort((a, b) => a.x - b.x);
+  const lanes = [];
+  for (const e of evs) {
+    let l = lanes.findIndex(end => end + 4 <= e.x);
+    if (l < 0) { l = lanes.length; lanes.push(0); }
+    lanes[l] = e.x + e.w;
+    e.el.style.top = (44 + l * 70) + 'px';
+    e.el.style.height = '64px';
+  }
+  const n = Math.max(1, lanes.length);
+  const bottom = 44 + n * 70;
+  tl.querySelectorAll('.free').forEach(f => { f.style.top = '44px'; f.style.height = (n * 70 - 6) + 'px'; });
+  const l2 = tl.querySelector('.lane2');
+  const has2 = l2 && l2.children.length;
+  if (l2) l2.style.top = (bottom + 2) + 'px';
+  tl.style.height = (bottom + (has2 ? 46 : 8)) + 'px';
+  /* posição da faixa */
+  if (TL.manual && Date.now() - TL.manual > 120000) TL.manual = 0; /* depois de 2 min parada, volta a acompanhar o agora */
+  const follow = isToday && !TL.manual;
+  const now = tl.querySelector('.now');
+  if (follow && now) tl.scrollLeft = now.offsetLeft - tl.clientWidth * .3;
+  else if (TL.pos[ds] != null) tl.scrollLeft = TL.pos[ds];
+  else { const first = evs[0]; tl.scrollLeft = first ? first.x - 60 : 0; }
+  const wrap = tl.parentElement;
+  const edges = () => {
+    wrap.classList.toggle('at-start', tl.scrollLeft < 4);
+    wrap.classList.toggle('at-end', tl.scrollLeft > tl.scrollWidth - tl.clientWidth - 4);
+    wrap.classList.toggle('away', isToday && !!TL.manual);
+  };
+  edges();
+  const mine = () => { if (isToday) TL.manual = Date.now(); };
+  tl.addEventListener('wheel', mine, { passive: true });
+  tl.addEventListener('pointerdown', mine);
+  tl.addEventListener('touchstart', mine, { passive: true });
+  tl.addEventListener('scroll', () => { TL.pos[ds] = tl.scrollLeft; edges(); }, { passive: true });
+  /* arrastar com o mouse (o toque já corre sozinho) */
+  let drag = null;
+  tl.addEventListener('pointerdown', e => { if (e.pointerType !== 'mouse' || e.button !== 0) return; drag = { x: e.clientX, s: tl.scrollLeft, moved: false, id: e.pointerId }; });
+  tl.addEventListener('pointermove', e => {
+    if (!drag) return;
+    const dx = e.clientX - drag.x;
+    if (!drag.moved && Math.abs(dx) > 4) { drag.moved = true; tl.setPointerCapture(drag.id); tl.classList.add('dragging'); }
+    if (drag.moved) tl.scrollLeft = drag.s - dx;
+  });
+  const end = () => { if (drag && drag.moved) { tl._noClick = true; setTimeout(() => { tl._noClick = false; }, 0); } drag = null; tl.classList.remove('dragging'); };
+  tl.addEventListener('pointerup', end);
+  tl.addEventListener('pointercancel', end);
+}
+function tlNav(v) {
+  const tl = document.querySelector('.tl');
+  if (!tl) return;
+  if (v === 'now') { TL.manual = 0; const now = tl.querySelector('.now'); if (now) tl.scrollTo({ left: now.offsetLeft - tl.clientWidth * .3, behavior: 'smooth' }); tl.parentElement.classList.remove('away'); return; }
+  if (tl.dataset.tl === todayStr()) TL.manual = Date.now();
+  tl.scrollBy({ left: Number(v) * TL_PXH * 3, behavior: 'smooth' });
 }
 
 /* ==========================================================
@@ -506,7 +581,7 @@ function weekItem(it, ds, cont) {
   const sel = S.openItem && S.openItem.id === it.id;
   const drag = !isRepeating(it);
   if (it.kind === 'event' && it.time) {
-    return `<button class="wev${done ? ' done' : ''}${sel ? ' sel' : ''}" data-open="${it.id}" data-id="${it.id}" data-ds="${ds}"${drag ? ' draggable="true"' : ''} style="--ct:${c.t};--cc:${c.c}"><span class="tm2">${it.time}</span><span class="x"><b>${esc(it.title)}</b>${notePreview(it) ? `<small>${esc(notePreview(it))}</small>` : it.end_time ? `<small>até ${it.end_time}</small>` : ''}</span></button>`;
+    return `<button class="wev${done ? ' done' : ''}${sel ? ' sel' : ''}" data-open="${it.id}" data-id="${it.id}" data-ds="${ds}"${drag ? ' draggable="true"' : ''} style="--ct:${c.t};--cc:${c.c}"><span class="tm2">${it.time}${it.end_time ? `<i>– ${it.end_time}</i>` : ''}</span><span class="x"><b>${esc(it.title)}</b>${notePreview(it) ? `<small>${esc(notePreview(it))}</small>` : ''}</span></button>`;
   }
   const r = ds === todayStr() ? rolled(it) : null;
   const sub = [];
@@ -553,11 +628,13 @@ function renderWeek(root) {
       : list.slice(0, 8).map(it => `<i style="flex:1;background:${cc(it)};opacity:${isDone(it, ds) ? .35 : 1}"></i>`).join('');
     let items = '';
     if (past) {
+      /* dia que passou: o que repete e ficou sem marcar continua marcável ali mesmo */
       const doneL = list.filter(it => isDone(it, ds));
+      const open = list.filter(it => !isDone(it, ds) && isRepeating(it) && !perDay(it) && it.repeat !== 'xweek');
       const missed = list.filter(it => !isDone(it, ds) && !isRepeating(it));
-      items += doneL.slice(0, 3).map(it => weekItem(it, ds)).join('');
-      if (doneL.length > 3) items += `<div class="wpast">+${doneL.length - 3} feita${doneL.length - 3 === 1 ? '' : 's'}</div>`;
-      if (missed.length) items += `<div class="wpast">${ic('repeat', 's12')}${missed.length} passou para hoje</div>`;
+      items += open.map(it => weekItem(it, ds).replace('class="tk', 'class="tk late')).join('');
+      items += doneL.map(it => weekItem(it, ds)).join('');
+      if (missed.length) items += `<div class="wpast">${ic('arrow', 's12')}${missed.length} passou para hoje</div>`;
     } else {
       items += list.map(it => weekItem(it, ds)).join('');
       items += applyCat(contOn(ds)).map(it => weekItem(it, ds, true)).join('');
@@ -1020,12 +1097,14 @@ function historyHtml(it) {
     for (let i = -5; i <= 1; i++) {
       const d = shift(t, i);
       const ok = perDay(it) ? countOn(it, d) >= perDay(it) : comps.has(d);
-      cells.push({ label: i === 0 ? 'hoje' : DOW[parse(d).getDay()], ok, now: i === 0, fut: i > 0, miss: i < 0 && occursOn(it, d) && !ok });
+      cells.push({ label: i === 0 ? 'hoje' : DOW[parse(d).getDay()], ok, now: i === 0, fut: i > 0, miss: i < 0 && occursOn(it, d) && !ok, ds: !perDay(it) && i <= 0 && occursOn(it, d) ? d : null, num: parse(d).getDate(), pre: d < it.start_date });
     }
   }
-  const past = cells.filter(c => !c.fut);
+  const past = cells.filter(c => !c.fut && !c.pre);
   return `<div class="sec"><div class="sech"><span class="l">Histórico<em>${past.filter(c => c.ok).length} de ${past.length}</em></span><small>${repeatKind(it)}</small></div>
-    <div class="months">${cells.map(c => `<div class="mo${c.ok ? ' ok' : ''}${c.now ? ' now' : ''}${c.fut ? ' fut' : ''}${c.miss ? ' miss' : ''}"><i>${c.ok ? CHECK : ''}</i>${c.label}</div>`).join('')}</div></div>`;
+    <div class="months">${cells.map(c => c.ds
+      ? `<button class="mo tap${c.ok ? ' ok' : ''}${c.now ? ' now' : ''}${c.miss ? ' miss' : ''}" data-hist="${c.ds}" title="${c.ok ? 'Desmarcar' : 'Marcar como feita'} · ${dayShort(c.ds)}"><i>${c.ok ? CHECK : ''}</i>${c.label} ${c.num}</button>`
+      : `<div class="mo${c.ok ? ' ok' : ''}${c.now ? ' now' : ''}${c.fut || c.pre ? ' fut' : ''}${c.miss ? ' miss' : ''}"><i>${c.ok ? CHECK : ''}</i>${c.label}${c.num && !c.fut ? '' : ''}</div>`).join('')}</div></div>`;
 }
 function relStamp(d) {
   const ds = ymd(d), t = todayStr();

@@ -386,7 +386,7 @@ function timelineHtml(ds, list) {
   const m0 = h0 * 60, span = Math.max(60, (h1 - h0) * 60);
   const pct = m => Math.max(0, Math.min(100, (m - m0) / span * 100));
   let h = '';
-  const stepH = span > 12 * 60 && innerWidth < 1400 ? 2 : 1; // Cape 7a: uma marca por hora no desktop
+  const stepH = 1; /* com zoom, sempre uma marca por hora */
   for (let hr = h0; hr <= h1; hr += stepH) h += `<span class="hr" style="left:${pct(hr * 60)}%">${pad(hr % 24)}</span><span class="vl" style="left:${pct(hr * 60)}%"></span>`;
   const blocks = blocksOf(list);
   const lanes = [];
@@ -423,7 +423,9 @@ function timelineHtml(ds, list) {
   }
   h += `<div class="lane2">${lane2}</div>`;
   if (isToday && nowMin() >= m0 && nowMin() <= m0 + span) h += `<span class="now" style="left:${pct(nowMin())}%"><span>${hhmm(new Date())}</span></span>`;
-  return `<div class="tl" data-tl="${ds}" data-m0="${m0}" data-span="${span}"><div class="in">${h}</div></div>`;
+  /* zoom: cada hora tem largura fixa e a faixa corre de lado, como um carrossel */
+  return `<div class="tlw"><div class="tl" data-tl="${ds}" data-m0="${m0}" data-span="${span}"><div class="in" style="width:${span / 60 * TL_PXH}px">${h}</div></div>
+    <button class="tlnav l" data-tlnav="-1" aria-label="Horas antes">${ic('left', 's14')}</button><button class="tlnav r" data-tlnav="1" aria-label="Horas depois">${ic('right', 's14')}</button>${isToday ? `<button class="tlnow" data-tlnav="now">Agora</button>` : ''}</div>`;
 }
 function renderDay(root) {
   const ds = S.day;
@@ -488,34 +490,76 @@ function renderDay(root) {
   root.innerHTML = h;
   layoutTl(root);
 }
-/* linha do tempo: cada compromisso ocupa o espaço do seu nome; o que encostaria no anterior desce de linha */
+/* linha do tempo com zoom: 1 hora = TL_PXH px. Compromissos que se cruzam vão para linhas diferentes.
+   Hoje, a faixa acompanha a linha do agora; se a pessoa passar a mão, para de acompanhar até ela tocar em "Agora". */
+const TL_PXH = 200;
+const TL = { manual: 0, pos: {} };
 function layoutTl(root) {
   const tl = root.querySelector('.tl');
   if (!tl) return;
-  const W = tl.querySelector('.in').offsetWidth;
-  const evs = [...tl.querySelectorAll('.ev')].map(el => ({ el, x: el.offsetLeft, w: Math.max(el.offsetWidth, el.querySelector('.lb').scrollWidth + 24) })).sort((a, b) => a.x - b.x);
+  const ds = tl.dataset.tl, isToday = ds === todayStr();
+  /* compromisso curto com nome comprido: o bloco cresce até o nome caber (em até 2 linhas) */
+  tl.querySelectorAll('.ev').forEach(el => {
+    const b = el.querySelector('.lb b');
+    b.style.whiteSpace = 'nowrap';
+    const one = Math.max(b.scrollWidth, el.querySelector('.lb small').scrollWidth) + 24;
+    b.style.whiteSpace = '';
+    if (one > el.offsetWidth) el.style.minWidth = Math.ceil(Math.min(one, Math.max(170, one / 2 + 16))) + 'px';
+  });
+  const evs = [...tl.querySelectorAll('.ev')].map(el => ({ el, x: el.offsetLeft, w: el.offsetWidth })).sort((a, b) => a.x - b.x);
   const lanes = [];
   for (const e of evs) {
-    const x0 = Math.min(e.x, W - e.w);
-    let l = lanes.findIndex(end => end + 8 <= x0);
+    let l = lanes.findIndex(end => end + 4 <= e.x);
     if (l < 0) { l = lanes.length; lanes.push(0); }
-    lanes[l] = x0 + e.w;
-    e.el.style.top = (44 + l * 52) + 'px';
-    e.el.style.height = '44px';
-    e.el.classList.toggle('spill', e.w > e.el.offsetWidth);
-    e.el.style.setProperty('--bw', e.el.offsetWidth + 'px');
-    /* perto do fim do dia o nome cresce para a esquerda */
-    const over = e.x + e.w - W;
-    e.el.querySelector('.lb').style.marginLeft = over > 0 ? -over + 'px' : '';
-    e.el.classList.toggle('lft', over > 0);
+    lanes[l] = e.x + e.w;
+    e.el.style.top = (44 + l * 70) + 'px';
+    e.el.style.height = '64px';
   }
   const n = Math.max(1, lanes.length);
-  const bottom = 44 + n * 52;
-  tl.querySelectorAll('.free').forEach(f => { f.style.top = '44px'; f.style.height = (n * 52 - 8) + 'px'; });
+  const bottom = 44 + n * 70;
+  tl.querySelectorAll('.free').forEach(f => { f.style.top = '44px'; f.style.height = (n * 70 - 6) + 'px'; });
   const l2 = tl.querySelector('.lane2');
   const has2 = l2 && l2.children.length;
   if (l2) l2.style.top = (bottom + 2) + 'px';
   tl.style.height = (bottom + (has2 ? 46 : 8)) + 'px';
+  /* posição da faixa */
+  if (TL.manual && Date.now() - TL.manual > 120000) TL.manual = 0; /* depois de 2 min parada, volta a acompanhar o agora */
+  const follow = isToday && !TL.manual;
+  const now = tl.querySelector('.now');
+  if (follow && now) tl.scrollLeft = now.offsetLeft - tl.clientWidth * .3;
+  else if (TL.pos[ds] != null) tl.scrollLeft = TL.pos[ds];
+  else { const first = evs[0]; tl.scrollLeft = first ? first.x - 60 : 0; }
+  const wrap = tl.parentElement;
+  const edges = () => {
+    wrap.classList.toggle('at-start', tl.scrollLeft < 4);
+    wrap.classList.toggle('at-end', tl.scrollLeft > tl.scrollWidth - tl.clientWidth - 4);
+    wrap.classList.toggle('away', isToday && !!TL.manual);
+  };
+  edges();
+  const mine = () => { if (isToday) TL.manual = Date.now(); };
+  tl.addEventListener('wheel', mine, { passive: true });
+  tl.addEventListener('pointerdown', mine);
+  tl.addEventListener('touchstart', mine, { passive: true });
+  tl.addEventListener('scroll', () => { TL.pos[ds] = tl.scrollLeft; edges(); }, { passive: true });
+  /* arrastar com o mouse (o toque já corre sozinho) */
+  let drag = null;
+  tl.addEventListener('pointerdown', e => { if (e.pointerType !== 'mouse' || e.button !== 0) return; drag = { x: e.clientX, s: tl.scrollLeft, moved: false, id: e.pointerId }; });
+  tl.addEventListener('pointermove', e => {
+    if (!drag) return;
+    const dx = e.clientX - drag.x;
+    if (!drag.moved && Math.abs(dx) > 4) { drag.moved = true; tl.setPointerCapture(drag.id); tl.classList.add('dragging'); }
+    if (drag.moved) tl.scrollLeft = drag.s - dx;
+  });
+  const end = () => { if (drag && drag.moved) { tl._noClick = true; setTimeout(() => { tl._noClick = false; }, 0); } drag = null; tl.classList.remove('dragging'); };
+  tl.addEventListener('pointerup', end);
+  tl.addEventListener('pointercancel', end);
+}
+function tlNav(v) {
+  const tl = document.querySelector('.tl');
+  if (!tl) return;
+  if (v === 'now') { TL.manual = 0; const now = tl.querySelector('.now'); if (now) tl.scrollTo({ left: now.offsetLeft - tl.clientWidth * .3, behavior: 'smooth' }); tl.parentElement.classList.remove('away'); return; }
+  if (tl.dataset.tl === todayStr()) TL.manual = Date.now();
+  tl.scrollBy({ left: Number(v) * TL_PXH * 3, behavior: 'smooth' });
 }
 
 /* ==========================================================

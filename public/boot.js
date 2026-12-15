@@ -135,6 +135,7 @@ function rowCtx(el) {
   return { it: byId(Number(r.dataset.id)), ds: r.dataset.ds || '' , row: r };
 }
 document.addEventListener('click', e => {
+  if (e.target.closest && e.target.closest('.tl')?._noClick) return; /* soltou depois de arrastar a linha do tempo */
   const t = e.target;
   if (t.closest('#pop-layer') || t.closest('#nt') || t.closest('#ring') || t.closest('#auth')) return;
   const el = sel => t.closest(sel);
@@ -243,6 +244,7 @@ document.addEventListener('click', e => {
     S.day = b.dataset.mday; S.openItem = null; return render();
   }
   if ((b = el('[data-open]'))) return openItem(Number(b.dataset.open), b.dataset.ds);
+  if ((b = el('[data-tlnav]'))) return tlNav(b.dataset.tlnav);
   if ((b = el('.tl .in')) && !el('.ev, .flag, .drop')) return timelineClick(e, b);
   if ((b = el('[data-id]')) && !el('#detail .dt') && !el('input, textarea, a, [contenteditable]')) {
     const id = Number(b.dataset.id);

@@ -30,7 +30,7 @@ function render() {
   if (rc === 'r-detail') renderDetail();
   else {
     flushDetail();
-    detailEditor = null;
+    NOTES = null;
     const side = $('detail');
     side.dataset.id = '';
     side.innerHTML = panel;
@@ -227,7 +227,7 @@ async function toggleCheck(btn) {
   try { await setDone(it, ds, true); }
   catch (e) { btn.classList.remove('done'); row.classList.remove('done'); return fail(e); }
   setTimeout(updateGalho, 200);
-  toast(`${it.title} concluída`, { label: 'Desfazer', fn: async () => { await setDone(it, ds, false); updateGalho(); render(); } });
+  toast(ds < todayStr() ? `${it.title} · feita ${dayShort(ds)}` : `${it.title} concluída`, { label: 'Desfazer', fn: async () => { await setDone(it, ds, false); updateGalho(); render(); } });
   setTimeout(() => {
     if (!row.isConnected || reduceMotion() || !row.classList.contains('row')) { render(); maybeCloseDay(); return; }
     const h = row.offsetHeight;
@@ -564,7 +564,7 @@ async function quickCreate(fields) {
 /* ==========================================================
    DETALHE
    ========================================================== */
-let detailEditor = null, detailSaveTimer = null;
+let NOTES = null, detailSaveTimer = null;
 function openItem(id, ds) {
   const it = byId(id);
   if (!it) return;
@@ -590,17 +590,163 @@ async function putContent(id, blocks, files = []) {
   return item;
 }
 async function saveNotes() {
-  if (!S.openItem || !detailEditor) return;
-  const id = S.openItem.id;
+  if (!S.openItem || !NOTES || NOTES.id !== S.openItem.id) return;
+  const id = NOTES.id;
   const it = byId(id);
   if (!it) return;
-  const { blocks, files } = detailEditor.serialize();
-  const typedTodos = blocks.some(b => b.type === 'todo');
+  const { blocks, files } = notesSerialize();
   try {
     const item = await putContent(id, [...blocks, ...todosOf(it)], files);
-    if ((files.length || typedTodos) && S.openItem && S.openItem.id === id) detailEditor.load((item.content || []).filter(b => b.type !== 'todo'));
+    if (files.length && NOTES && NOTES.id === id) notesTakePhotos(item);
     render();
   } catch (e) { fail(e); }
+}
+
+/* ==========================================================
+   NOTAS (15 dez): várias notas por tarefa, cada uma abre e fecha.
+   As fotos ficam numa faixa embaixo do texto da nota.
+   No conteúdo, cada nota começa com um bloco { type:'note', text: título }.
+   ========================================================== */
+const nid = () => 'n' + Math.random().toString(36).slice(2, 9);
+function splitNotes(content) {
+  const out = [];
+  let cur = null;
+  for (const b of content || []) {
+    if (b.type === 'todo') continue;
+    if (b.type === 'note') { cur = { id: b.id || nid(), title: b.text || '', blocks: [], photos: [] }; out.push(cur); continue; }
+    if (!cur) { cur = { id: nid(), title: '', blocks: [], photos: [] }; out.push(cur); }
+    if (b.type === 'img') cur.photos.push({ id: b.id, src: b.src }); else cur.blocks.push(b);
+  }
+  return out;
+}
+const noteText = n => (n.ed ? n.ed.getBlocks() : n.blocks).filter(b => b.type !== 'img' && (b.text || '').trim());
+function noteMeta(n) {
+  const lines = noteText(n).length, ph = n.photos.length;
+  return [lines ? plural(lines, 'linha', 'linhas') : '', ph ? plural(ph, 'foto', 'fotos') : ''].filter(Boolean).join(' · ') || 'vazia';
+}
+function noteFirst(n) { const b = noteText(n)[0]; return b ? b.text : ''; }
+function notesSerialize() {
+  const blocks = [], files = [];
+  const list = NOTES.list.filter(n => n.title.trim() || noteText(n).length || n.photos.length);
+  const bare = list.length === 1 && !list[0].title.trim();
+  for (const n of list) {
+    if (!bare) blocks.push({ id: n.id, type: 'note', text: n.title.trim() });
+    const tx = n.ed ? n.ed.serialize().blocks.filter(b => b.type !== 'img') : n.blocks.filter(b => (b.text || '').trim());
+    blocks.push(...tx);
+    for (const p of n.photos) {
+      if (p.file) { files.push(p.file); blocks.push({ id: p.id, type: 'img', ref: 'new:' + (files.length - 1) }); }
+      else if (p.src) blocks.push({ id: p.id, type: 'img', src: p.src });
+    }
+  }
+  return { blocks, files };
+}
+/* depois de subir fotos novas, troca a prévia local pelo arquivo salvo */
+function notesTakePhotos(item) {
+  const saved = new Map((item.content || []).filter(b => b.type === 'img').map(b => [b.id, b.src]));
+  for (const n of NOTES.list) for (const p of n.photos) if (p.file && saved.has(p.id)) { URL.revokeObjectURL(p.url); delete p.file; delete p.url; p.src = saved.get(p.id); }
+}
+function saveNotesSoon() {
+  clearTimeout(detailSaveTimer);
+  detailSaveTimer = setTimeout(() => { detailSaveTimer = null; saveNotes(); }, 700);
+}
+function mountNotes(it) {
+  const list = splitNotes(it.content);
+  if (!list.length) list.push({ id: nid(), title: '', blocks: [], photos: [] });
+  const keep = NOTES && NOTES.id === it.id ? NOTES.openIds : null;
+  NOTES = { id: it.id, list, openIds: keep || new Set(list.length === 1 ? [list[0].id] : [list[list.length - 1].id]) };
+  paintNotes();
+}
+function paintNotes(focusId) {
+  const box = $('dt-notes');
+  if (!box || !NOTES) return;
+  for (const n of NOTES.list) if (n.ed && !NOTES.openIds.has(n.id)) { n.blocks = n.ed.getBlocks(); n.ed = null; }
+  const many = NOTES.list.length > 1;
+  box.innerHTML = `<div class="sech"><span class="l">${many ? 'Notas' : 'Nota'}${many ? `<em>${NOTES.list.length}</em>` : ''}</span><span class="nadds">${many ? '' : `<button class="nadd" data-note="photo">${ic('image', 's12')}Foto</button>`}<button class="nadd" data-note="add">${ic('plus', 's12')}Nova nota</button></span></div><div class="notes${many ? ' many' : ''}"></div>`;
+  const wrap = box.querySelector('.notes');
+  NOTES.list.forEach((n, i) => {
+    const open = NOTES.openIds.has(n.id);
+    const el = document.createElement('div');
+    el.className = 'note' + (open ? ' open' : '') + (!many && !n.title ? ' bare' : '');
+    el.dataset.nid = n.id;
+    const label = n.title || (open ? '' : noteFirst(n)) || '';
+    el.innerHTML = `<div class="nh" data-note="toggle">${ic('right', 'chev s14')}
+      <input class="ntitle" value="${esc(open ? n.title : label)}" placeholder="${many ? `Nota ${i + 1}` : 'Título'}" maxlength="200" aria-label="Título da nota"${open ? '' : ' readonly tabindex="-1"'}>
+      <span class="nmeta">${noteMeta(n)}</span>
+      <span class="nact"><button class="ib2" data-note="copy" title="Copiar a nota" aria-label="Copiar a nota">${ic('copy', 's14')}</button>${many || noteText(n).length || n.photos.length ? `<button class="ib2" data-note="del" title="Apagar a nota" aria-label="Apagar a nota">${ic('trash', 's14')}</button>` : ''}</span></div>
+      ${open ? `<div class="nbody"><div class="ed"></div><div class="nphotos"></div><input type="file" accept="image/*" multiple class="hidden"></div>` : ''}`;
+    wrap.appendChild(el);
+    if (!open) return;
+    const ed = createEditor({ onImages: files => files ? addPhotos(n, files) : el.querySelector('input[type=file]').click() });
+    ed.init(el.querySelector('.ed'), el.querySelector('input[type=file]'), () => { paintNoteMeta(n); saveNotesSoon(); });
+    ed.load(n.ed ? n.ed.getBlocks() : n.blocks);
+    n.ed = ed;
+    const fi = el.querySelector('input[type=file]');
+    fi.addEventListener('change', () => { const f = [...fi.files].filter(x => /^image\//.test(x.type)); fi.value = ''; addPhotos(n, f); });
+    const ti = el.querySelector('.ntitle');
+    ti.addEventListener('input', () => { n.title = ti.value; saveNotesSoon(); });
+    ti.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); const t = n.ed && n.ed.getBlocks(); n.ed && el.querySelector('.ed-text') && el.querySelector('.ed-text').focus(); } });
+    const body = el.querySelector('.nbody');
+    body.addEventListener('dragover', e => { if ([...e.dataTransfer.types].includes('Files')) { e.preventDefault(); body.classList.add('drop'); } });
+    body.addEventListener('dragleave', () => body.classList.remove('drop'));
+    body.addEventListener('drop', e => { const f = [...e.dataTransfer.files].filter(x => /^image\//.test(x.type)); if (!f.length) return; e.preventDefault(); body.classList.remove('drop'); addPhotos(n, f); });
+    paintPhotos(n);
+    if (focusId === n.id) setTimeout(() => ti.focus(), 20);
+  });
+}
+function paintNoteMeta(n) { const m = document.querySelector(`.note[data-nid="${n.id}"] .nmeta`); if (m) m.textContent = noteMeta(n); }
+function paintPhotos(n) {
+  const box = document.querySelector(`.note[data-nid="${n.id}"] .nphotos`);
+  if (!box) return;
+  box.innerHTML = n.photos.map((p, i) => `<span class="nph" data-i="${i}"><img src="${esc(p.url || p.src)}" alt="" data-note="zoom"><button class="nphx" data-note="rmphoto" title="Tirar a foto" aria-label="Tirar a foto">${ic('x', 's12')}</button></span>`).join('')
+    + `<button class="nph add" data-note="photo">${ic('image', 's14')}<span>Foto</span></button>`;
+}
+function addPhotos(n, files) {
+  if (!files || !files.length) return;
+  for (const f of files) n.photos.push({ id: 'b' + Math.random().toString(36).slice(2, 9), file: f, url: URL.createObjectURL(f) });
+  paintPhotos(n); paintNoteMeta(n);
+  clearTimeout(detailSaveTimer); detailSaveTimer = null; saveNotes();
+}
+function noteAction(act, el) {
+  if (!NOTES) return;
+  if (act === 'add') {
+    for (const n of NOTES.list) if (n.ed) n.blocks = n.ed.getBlocks();
+    const n = { id: nid(), title: '', blocks: [], photos: [] };
+    NOTES.list.push(n);
+    NOTES.openIds = new Set([n.id]);
+    paintNotes(n.id);
+    return;
+  }
+  const noteEl = el.closest('.note') || document.querySelector('#dt-notes .note.open');
+  const n = noteEl && NOTES.list.find(x => x.id === noteEl.dataset.nid);
+  if (!n) return;
+  if (act === 'toggle') {
+    if (n.ed) n.blocks = n.ed.getBlocks();
+    NOTES.openIds.has(n.id) ? NOTES.openIds.delete(n.id) : NOTES.openIds.add(n.id);
+    paintNotes();
+  } else if (act === 'copy') {
+    const txt = [n.title.trim(), n.ed ? n.ed.plain() : noteText(n).map(b => (b.type === 'bullet' ? '- ' : '') + b.text).join('\n')].filter(Boolean).join('\n\n');
+    (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(() => toast('Nota copiada')).catch(() => toast('Não deu para copiar'));
+  } else if (act === 'del') {
+    const i = NOTES.list.indexOf(n);
+    if (n.ed) n.blocks = n.ed.getBlocks();
+    NOTES.list.splice(i, 1);
+    if (!NOTES.list.length) NOTES.list.push({ id: nid(), title: '', blocks: [], photos: [] });
+    paintNotes(); saveNotes();
+    const back = { ...n, ed: null };
+    toast(`Nota apagada`, { label: 'Desfazer', fn: () => { if (!NOTES) return; NOTES.list = NOTES.list.filter(x => x.title || noteText(x).length || x.photos.length); NOTES.list.splice(i, 0, back); NOTES.openIds.add(back.id); paintNotes(); saveNotes(); } });
+  } else if (act === 'photo') {
+    noteEl.querySelector('input[type=file]').click();
+  } else if (act === 'rmphoto') {
+    const i = Number(el.closest('.nph').dataset.i);
+    n.photos.splice(i, 1);
+    paintPhotos(n); paintNoteMeta(n); saveNotes();
+  } else if (act === 'zoom') {
+    const lb = document.createElement('div');
+    lb.className = 'lightbox';
+    lb.innerHTML = `<img src="${el.src}">`;
+    lb.addEventListener('click', () => lb.remove());
+    document.body.appendChild(lb);
+  }
 }
 async function saveTodos(it, todos) {
   const notes = (it.content || []).filter(b => b.type !== 'todo');
@@ -665,17 +811,12 @@ function renderDetail() {
       <div class="dtitle"><span id="dt-icon">${p.icon}</span><textarea rows="1" maxlength="200" aria-label="Título">${esc(it.title)}</textarea></div>
       <div id="dt-props">${p.props}</div>
       <div class="sec" id="dt-cl">${p.cl}</div>
-      <div class="sec"><div class="sech"><span class="l">Nota</span><small>/ para listas · cole uma foto</small></div><div class="ed" id="dt-editor"></div><input type="file" id="dt-photo" accept="image/*" multiple class="hidden"></div>
+      <div class="sec" id="dt-notes"></div>
       <div id="dt-hist">${p.hist}</div>
       <div id="dt-act">${p.act}</div>
     </div>
     <div class="dbar" id="dt-bar">${p.bar}</div></div>`;
-  detailEditor = createEditor();
-  detailEditor.init($('dt-editor'), $('dt-photo'), () => {
-    clearTimeout(detailSaveTimer);
-    detailSaveTimer = setTimeout(() => { detailSaveTimer = null; saveNotes(); }, 700);
-  });
-  detailEditor.load((it.content || []).filter(b => b.type !== 'todo'));
+  mountNotes(it);
   const ti = box.querySelector('textarea');
   const fit = () => { ti.style.height = 'auto'; ti.style.height = ti.scrollHeight + 'px'; };
   requestAnimationFrame(fit);

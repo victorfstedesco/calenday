@@ -119,7 +119,7 @@ function rowHtml(it, ds, opts = {}) {
   return `<div class="row${done ? ' done' : ''}${sel ? ' sel' : ''}${sg ? ` rep p${sg.pos}${sg.cur ? ' cur' : ''}` : ''}${opts.cls ? ' ' + opts.cls : ''}" data-id="${it.id}" data-ds="${ds || ''}"${drag ? ' draggable="true"' : ''} style="--cc:${cc(it)}" tabindex="-1">
     <span class="grip">${ic('grip')}</span>
     ${chk}
-    ${catIcon(catKey(it), 36, { alert })}
+    ${catIcon(catKey(it), 32, { alert })}
     <div class="tt"><div class="t"><span class="x">${esc(it.title)}</span>${it.priority === 2 ? ic('flag', 'flag') : ''}</div><div class="m">${rowMeta(it, ds, opts)}</div></div>
     <div class="acts"><button class="ab" data-act="move" title="Mudar dia">${ic('cal', 's14')}</button><button class="ab" data-act="more" title="Mais">${ic('more', 's14')}</button></div>
     ${rowRight(it, ds)}
@@ -133,7 +133,7 @@ function contRowHtml(it, ds) {
   return `<div class="row cont rep p${sg.pos}${sel ? ' sel' : ''}" data-id="${it.id}" data-ds="${dueAnchor(it)}" style="--cc:${cc(it)}" tabindex="-1">
     <span class="grip"></span>
     <button class="chk" data-act="check" aria-label="Concluir">${CHECK}</button>
-    ${catIcon(catKey(it), 36)}
+    ${catIcon(catKey(it), 32)}
     <div class="tt"><div class="t"><span class="x">${esc(it.title)}</span></div><div class="m">${segMeta(it, ds, sg)}</div></div>
     <div class="acts"><button class="ab" data-act="move" title="Mudar dia">${ic('cal', 's14')}</button><button class="ab" data-act="more" title="Mais">${ic('more', 's14')}</button></div>
     <div class="right soft"></div>
@@ -331,6 +331,7 @@ function renderList(root) {
     <div class="tools">${catTool()}<button data-act="order">${ic('sort', 's14')}Ordem: <b>${orderLabel}</b></button></div></div>`;
   h += '<div class="scroll" id="list-scroll">';
   h += offlineBar() + installBanner() + pushCard();
+  h += missedHtml();
   h += `<div class="gh"><span class="l">Hoje<small>${dayMid(t)}</small><span class="n">${pend.length || ''}</span></span>${next ? `<span class="nextp" style="background:${catOf(next).t}"><span class="pulse" style="background:${cc(next)};box-shadow:0 0 0 3px ${tint(cc(next), .25)}"></span>${esc(next.title)}<b style="color:${cc(next)}">${fmtIn(toMin(next.time) - nowMin())}</b></span>` : ''}</div>`;
   if (!st.total && !S.cat && S.filter === 'all') {
     h += `<div class="empty"><span class="ring">${ic('check')}</span><b>Hoje está livre</b><p>Nada marcado. Puxe algo de Sem data ou só aproveite.</p></div>`;
@@ -354,13 +355,27 @@ function renderList(root) {
     if (open) {
       h += `<button class="gh gtog dayh" data-toggle="${ds}" aria-expanded="true" aria-label="Recolher"><span class="l">${ic('right', 'chev s14')}${i === 1 ? 'Amanhã' : cap(DOW_LONG[parse(ds).getDay()])}<small>${dayMid(ds)}</small><span class="n">${list.length}</span></span></button>`;
       h += `<div class="rows" data-day="${ds}">${list.map(it => rowHtml(it, ds)).join('')}${cont.map(it => contRowHtml(it, ds)).join('')}</div>`;
-      h += addRow(ds, `Adicionar em ${dayName(ds)}…`);
     } else {
       h += collHtml(ds, dayName(ds), dayMid(ds), list, cont).replace('class="coll"', 'class="coll dayh"');
     }
   }
   h += '</div>';
   root.innerHTML = h;
+}
+/* Ficou sem marcar: repetições dos dias anteriores, cada dia é um alvo para marcar */
+function missedHtml() {
+  const rows = listFilter(S.items.filter(isRepeating)).map(it => ({ it, days: missedDays(it) })).filter(x => x.days.length);
+  if (!rows.length) return '';
+  const n = rows.reduce((s, x) => s + x.days.length, 0);
+  const open = S.expanded.has('miss');
+  let h = `<button class="gh gtog miss${open ? '' : ' shut'}" data-toggle="miss" aria-expanded="${open}"><span class="l">${ic('right', 'chev s14')}Ficou sem marcar<small>dias anteriores</small><span class="n">${n}</span></span>${open ? '' : `<span class="r">${esc(rows.slice(0, 3).map(x => x.it.title).join(', '))}</span>`}</button>`;
+  if (!open) return h;
+  h += `<div class="rows missed">${rows.map(({ it, days }) => `<div class="row mrow" data-id="${it.id}" data-ds="${days[0]}" style="--cc:${cc(it)}" tabindex="-1">
+    ${catIcon(catKey(it), 28)}
+    <div class="tt"><div class="t"><span class="x">${esc(it.title)}</span></div><div class="m">${ic('repeat', 's12')}${esc(repeatLabel(it))}</div></div>
+    <div class="mdays">${days.slice().reverse().map(d => `<span class="md" data-id="${it.id}" data-ds="${d}"><button class="chk" data-act="check" aria-label="Feita ${dayShort(d)}">${CHECK}</button>${DOW[parse(d).getDay()]} ${parse(d).getDate()}</span>`).join('')}</div>
+  </div>`).join('')}</div>`;
+  return h;
 }
 /* painel "Sobrou tempo hoje" (11a) */
 function listPanelHtml() {
@@ -456,7 +471,10 @@ function renderDay(root) {
     <span class="gr">${taskMin ? `~${fmtDur(taskMin)} de tarefas` : 'tarefas sem tempo'}</span><span><b class="g">${fmtDur(free) || '0 min'}</b> livres</span></div>`;
   h += timelineHtml(ds, list);
   }
-  let lft = `<div class="gh"><span class="l">Sem hora marcada<span class="n">${pend.length || ''}</span></span><span class="r">${taskMin ? `~${fmtDur(taskMin)}` : ''}</span></div>`;
+  /* Dia igual à Lista: o que tem hora também vira linha, em ordem de horário */
+  const timedP = blocks.map(b => b.it).filter(it => !isDone(it, ds));
+  let lft = timedP.length ? `<div class="gh"><span class="l">Com horário<span class="n">${timedP.length}</span></span></div>${timedP.map(it => rowHtml(it, ds)).join('')}` : '';
+  lft += `<div class="gh"><span class="l">Sem hora marcada<span class="n">${pend.length || ''}</span></span><span class="r">${taskMin ? `~${fmtDur(taskMin)}` : ''}</span></div>`;
   const cont = applyCat(contOn(ds));
   lft += pend.length || cont.length ? pend.map(it => rowHtml(it, ds)).join('') + cont.map(it => contRowHtml(it, ds)).join('') : (st.total ? '' : `<div class="empty sm"><span class="ring">${ic('check')}</span><b>Dia livre</b><p>Clique na linha do tempo para marcar algo.</p></div>`);
   lft += addRow(ds, `Adicionar em ${dn}…`);
@@ -506,7 +524,7 @@ function weekItem(it, ds, cont) {
   const sel = S.openItem && S.openItem.id === it.id;
   const drag = !isRepeating(it);
   if (it.kind === 'event' && it.time) {
-    return `<button class="wev${done ? ' done' : ''}${sel ? ' sel' : ''}" data-open="${it.id}" data-id="${it.id}" data-ds="${ds}"${drag ? ' draggable="true"' : ''} style="--ct:${c.t};--cc:${c.c}"><span class="tm2">${it.time}</span><span class="x"><b>${esc(it.title)}</b>${notePreview(it) ? `<small>${esc(notePreview(it))}</small>` : it.end_time ? `<small>até ${it.end_time}</small>` : ''}</span></button>`;
+    return `<button class="wev${done ? ' done' : ''}${sel ? ' sel' : ''}" data-open="${it.id}" data-id="${it.id}" data-ds="${ds}"${drag ? ' draggable="true"' : ''} style="--ct:${c.t};--cc:${c.c}"><span class="tm2">${it.time}${it.end_time ? `<i>– ${it.end_time}</i>` : ''}</span><span class="x"><b>${esc(it.title)}</b>${notePreview(it) ? `<small>${esc(notePreview(it))}</small>` : ''}</span></button>`;
   }
   const r = ds === todayStr() ? rolled(it) : null;
   const sub = [];
@@ -553,11 +571,13 @@ function renderWeek(root) {
       : list.slice(0, 8).map(it => `<i style="flex:1;background:${cc(it)};opacity:${isDone(it, ds) ? .35 : 1}"></i>`).join('');
     let items = '';
     if (past) {
+      /* dia que passou: o que repete e ficou sem marcar continua marcável ali mesmo */
       const doneL = list.filter(it => isDone(it, ds));
+      const open = list.filter(it => !isDone(it, ds) && isRepeating(it) && !perDay(it) && it.repeat !== 'xweek');
       const missed = list.filter(it => !isDone(it, ds) && !isRepeating(it));
-      items += doneL.slice(0, 3).map(it => weekItem(it, ds)).join('');
-      if (doneL.length > 3) items += `<div class="wpast">+${doneL.length - 3} feita${doneL.length - 3 === 1 ? '' : 's'}</div>`;
-      if (missed.length) items += `<div class="wpast">${ic('repeat', 's12')}${missed.length} passou para hoje</div>`;
+      items += open.map(it => weekItem(it, ds).replace('class="tk', 'class="tk late')).join('');
+      items += doneL.map(it => weekItem(it, ds)).join('');
+      if (missed.length) items += `<div class="wpast">${ic('arrow', 's12')}${missed.length} passou para hoje</div>`;
     } else {
       items += list.map(it => weekItem(it, ds)).join('');
       items += applyCat(contOn(ds)).map(it => weekItem(it, ds, true)).join('');
@@ -1020,12 +1040,14 @@ function historyHtml(it) {
     for (let i = -5; i <= 1; i++) {
       const d = shift(t, i);
       const ok = perDay(it) ? countOn(it, d) >= perDay(it) : comps.has(d);
-      cells.push({ label: i === 0 ? 'hoje' : DOW[parse(d).getDay()], ok, now: i === 0, fut: i > 0, miss: i < 0 && occursOn(it, d) && !ok });
+      cells.push({ label: i === 0 ? 'hoje' : DOW[parse(d).getDay()], ok, now: i === 0, fut: i > 0, miss: i < 0 && occursOn(it, d) && !ok, ds: !perDay(it) && i <= 0 && occursOn(it, d) ? d : null, num: parse(d).getDate(), pre: d < it.start_date });
     }
   }
-  const past = cells.filter(c => !c.fut);
+  const past = cells.filter(c => !c.fut && !c.pre);
   return `<div class="sec"><div class="sech"><span class="l">Histórico<em>${past.filter(c => c.ok).length} de ${past.length}</em></span><small>${repeatKind(it)}</small></div>
-    <div class="months">${cells.map(c => `<div class="mo${c.ok ? ' ok' : ''}${c.now ? ' now' : ''}${c.fut ? ' fut' : ''}${c.miss ? ' miss' : ''}"><i>${c.ok ? CHECK : ''}</i>${c.label}</div>`).join('')}</div></div>`;
+    <div class="months">${cells.map(c => c.ds
+      ? `<button class="mo tap${c.ok ? ' ok' : ''}${c.now ? ' now' : ''}${c.miss ? ' miss' : ''}" data-hist="${c.ds}" title="${c.ok ? 'Desmarcar' : 'Marcar como feita'} · ${dayShort(c.ds)}"><i>${c.ok ? CHECK : ''}</i>${c.label} ${c.num}</button>`
+      : `<div class="mo${c.ok ? ' ok' : ''}${c.now ? ' now' : ''}${c.fut || c.pre ? ' fut' : ''}${c.miss ? ' miss' : ''}"><i>${c.ok ? CHECK : ''}</i>${c.label}${c.num && !c.fut ? '' : ''}</div>`).join('')}</div></div>`;
 }
 function relStamp(d) {
   const ds = ymd(d), t = todayStr();

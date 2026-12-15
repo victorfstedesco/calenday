@@ -36,7 +36,7 @@ function resolveBlocks(rawContent, files) {
   try { blocks = JSON.parse(rawContent || '[]'); } catch { blocks = []; }
   if (!Array.isArray(blocks)) blocks = [];
 
-  const ALLOWED = new Set(['p', 'todo', 'num', 'bullet', 'img']);
+  const ALLOWED = new Set(['p', 'todo', 'num', 'bullet', 'img', 'note']);
   const out = [];
 
   for (const b of blocks) {

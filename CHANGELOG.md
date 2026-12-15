@@ -3,7 +3,14 @@
 Cada publicação sobe a versão no `package.json` e ganha uma linha aqui.
 O app mostra a versão e o build (commit no ar) em Mais e em Ajustes.
 
-## 1.5.0 — próxima publicação
+## 1.6.0 — 15 dez 2026
+- Notas: várias notas por tarefa, abre e fecha como lista, fotos (inclusive colando imagem), copiar todos os tópicos de uma vez.
+- Dia: linha do tempo com zoom que corre de lado como carrossel e acompanha a linha do agora (botão "Agora" quando você sai dela); nomes nunca cortados; sem as bolinhas de "N vezes ao dia".
+- Semana: dias bem divididos, itens como linhas; dias passados mostram repetições que ficaram sem marcar.
+- Lista: mais limpa e com mais respiro.
+- Histórico da tarefa: dá para marcar dias anteriores de uma repetição.
+
+## 1.5.0 — 11 dez 2026 · 73c9455 (PR #7)
 - Repete: escolher o dia do mês (1–31), o dia do ano e os dias da semana.
 - Versão e build visíveis no app.
 

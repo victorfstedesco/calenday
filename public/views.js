@@ -331,7 +331,6 @@ function renderList(root) {
     <div class="tools">${catTool()}<button data-act="order">${ic('sort', 's14')}Ordem: <b>${orderLabel}</b></button></div></div>`;
   h += '<div class="scroll" id="list-scroll">';
   h += offlineBar() + installBanner() + pushCard();
-  h += missedHtml();
   h += `<div class="gh"><span class="l">Hoje<small>${dayMid(t)}</small><span class="n">${pend.length || ''}</span></span>${next ? `<span class="nextp" style="background:${catOf(next).t}"><span class="pulse" style="background:${cc(next)};box-shadow:0 0 0 3px ${tint(cc(next), .25)}"></span>${esc(next.title)}<b style="color:${cc(next)}">${fmtIn(toMin(next.time) - nowMin())}</b></span>` : ''}</div>`;
   if (!st.total && !S.cat && S.filter === 'all') {
     h += `<div class="empty"><span class="ring">${ic('check')}</span><b>Hoje está livre</b><p>Nada marcado. Puxe algo de Sem data ou só aproveite.</p></div>`;
@@ -361,21 +360,6 @@ function renderList(root) {
   }
   h += '</div>';
   root.innerHTML = h;
-}
-/* Ficou sem marcar: repetições dos dias anteriores, cada dia é um alvo para marcar */
-function missedHtml() {
-  const rows = listFilter(S.items.filter(isRepeating)).map(it => ({ it, days: missedDays(it) })).filter(x => x.days.length);
-  if (!rows.length) return '';
-  const n = rows.reduce((s, x) => s + x.days.length, 0);
-  const open = S.expanded.has('miss');
-  let h = `<button class="gh gtog miss${open ? '' : ' shut'}" data-toggle="miss" aria-expanded="${open}"><span class="l">${ic('right', 'chev s14')}Ficou sem marcar<small>dias anteriores</small><span class="n">${n}</span></span>${open ? '' : `<span class="r">${esc(rows.slice(0, 3).map(x => x.it.title).join(', '))}</span>`}</button>`;
-  if (!open) return h;
-  h += `<div class="rows missed">${rows.map(({ it, days }) => `<div class="row mrow" data-id="${it.id}" data-ds="${days[0]}" style="--cc:${cc(it)}" tabindex="-1">
-    ${catIcon(catKey(it), 28)}
-    <div class="tt"><div class="t"><span class="x">${esc(it.title)}</span></div><div class="m">${ic('repeat', 's12')}${esc(repeatLabel(it))}</div></div>
-    <div class="mdays">${days.slice().reverse().map(d => `<span class="md" data-id="${it.id}" data-ds="${d}"><button class="chk" data-act="check" aria-label="Feita ${dayShort(d)}">${CHECK}</button>${DOW[parse(d).getDay()]} ${parse(d).getDate()}</span>`).join('')}</div>
-  </div>`).join('')}</div>`;
-  return h;
 }
 /* painel "Sobrou tempo hoje" (11a) */
 function listPanelHtml() {
@@ -416,7 +400,9 @@ function timelineHtml(ds, list) {
     const it = b.it, c = catOf(it), done = isDone(it, ds);
     const lane = Math.min(b.lane, 1);
     const top = 48 + lane * (60 / nL), hgt = 60 / nL - (nL > 1 ? 2 : 0);
-    h += `<button class="ev${done ? ' done' : ''}" data-open="${it.id}" data-ds="${ds}" style="left:${pct(b.s)}%;width:calc(${Math.max(1.5, pct(b.e) - pct(b.s))}% - 3px);top:${top}px;height:${hgt}px;background:${c.t};--cc:${c.c}" title="${esc(it.title)}"><b>${esc(it.title)}</b>${nL === 1 ? `<small style="color:${c.c}">${it.time}${it.end_time ? ` – ${it.end_time}` : ''}</small>` : ''}</button>`;
+    /* o nome e a hora nunca são cortados: se não cabem no bloco, seguem ao lado dele
+       e o compromisso seguinte desce de linha (layoutTl, depois de desenhar) */
+    h += `<button class="ev${done ? ' done' : ''}" data-open="${it.id}" data-ds="${ds}" style="left:${pct(b.s)}%;width:calc(${Math.max(1.5, pct(b.e) - pct(b.s))}% - 3px);top:${top}px;height:${hgt}px;--ct:${c.t};--cc:${c.c}" title="${esc(it.title)}"><span class="lb"><b>${esc(it.title)}</b><small style="color:${c.c}">${it.time}${it.end_time ? ` – ${it.end_time}` : ''}</small></span></button>`;
   }
   const isToday = ds === todayStr();
   let cur = Math.max(m0, isToday ? nowMin() : m0);
@@ -500,6 +486,36 @@ function renderDay(root) {
     <div class="more"><span>${lw === 'livre' ? 'dia livre' : lw === 'quase livre' ? 'dia leve' : lw} · ${tarefas(tmList.length)}</span><button data-go="day" data-day="${tm}">ver →</button></div></div></div>`;
   h += `<div class="cols"><div class="lft">${lft}</div><div class="rgt">${rgt}</div></div>`;
   root.innerHTML = h;
+  layoutTl(root);
+}
+/* linha do tempo: cada compromisso ocupa o espaço do seu nome; o que encostaria no anterior desce de linha */
+function layoutTl(root) {
+  const tl = root.querySelector('.tl');
+  if (!tl) return;
+  const W = tl.querySelector('.in').offsetWidth;
+  const evs = [...tl.querySelectorAll('.ev')].map(el => ({ el, x: el.offsetLeft, w: Math.max(el.offsetWidth, el.querySelector('.lb').scrollWidth + 24) })).sort((a, b) => a.x - b.x);
+  const lanes = [];
+  for (const e of evs) {
+    const x0 = Math.min(e.x, W - e.w);
+    let l = lanes.findIndex(end => end + 8 <= x0);
+    if (l < 0) { l = lanes.length; lanes.push(0); }
+    lanes[l] = x0 + e.w;
+    e.el.style.top = (44 + l * 52) + 'px';
+    e.el.style.height = '44px';
+    e.el.classList.toggle('spill', e.w > e.el.offsetWidth);
+    e.el.style.setProperty('--bw', e.el.offsetWidth + 'px');
+    /* perto do fim do dia o nome cresce para a esquerda */
+    const over = e.x + e.w - W;
+    e.el.querySelector('.lb').style.marginLeft = over > 0 ? -over + 'px' : '';
+    e.el.classList.toggle('lft', over > 0);
+  }
+  const n = Math.max(1, lanes.length);
+  const bottom = 44 + n * 52;
+  tl.querySelectorAll('.free').forEach(f => { f.style.top = '44px'; f.style.height = (n * 52 - 8) + 'px'; });
+  const l2 = tl.querySelector('.lane2');
+  const has2 = l2 && l2.children.length;
+  if (l2) l2.style.top = (bottom + 2) + 'px';
+  tl.style.height = (bottom + (has2 ? 46 : 8)) + 'px';
 }
 
 /* ==========================================================

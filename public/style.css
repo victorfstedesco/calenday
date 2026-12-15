@@ -1439,3 +1439,16 @@ body.ready .splash{opacity:0;visibility:hidden;pointer-events:none}
 .note.bare .nbody{padding-left:0;padding-top:0}
 .note.bare .nphotos:not(:has(.nph:not(.add))){display:none}
 @media (max-width:899px){.gh.miss .r{display:none}.gh.miss .l small{display:none}.missed .mrow{flex-wrap:wrap}.missed .mdays{width:100%;justify-content:flex-start;padding-bottom:4px}}
+/* linha do tempo: o bloco tem o tamanho da duração; o nome que não cabe segue ao lado, sem corte */
+.tl .ev{overflow:visible;background:transparent;padding:0;display:block}
+.tl .ev::after{content:"";position:absolute;inset:0;background:var(--ct);z-index:0}
+.tl .ev::before{z-index:1}
+.tl .ev .lb{position:relative;z-index:2;display:flex;flex-direction:column;gap:1px;padding:5px 10px 0 12px;white-space:nowrap;width:max-content;min-width:100%}
+.tl .ev.spill .lb{background:linear-gradient(90deg,transparent var(--bw,0px),var(--surface) var(--bw,0px))}
+.tl .ev .lb b{overflow:visible;text-overflow:clip;font-size:13px}
+.tl .ev .lb small{font-size:11.5px}
+.tl .free{z-index:0}
+.tl .lane2 .drop{top:6px}
+.tl .ev{z-index:3}
+.tl .ev.lft::before{display:none}
+.tl .ev.lft .lb{background:linear-gradient(90deg,var(--surface) calc(100% - var(--bw)),transparent calc(100% - var(--bw)));box-shadow:inset 3px 0 0 var(--cc)}

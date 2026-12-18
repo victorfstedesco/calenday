@@ -1,7 +1,7 @@
 /* ==========================================================
    Calenday — Nova tarefa (anel de 8 fatias) e Ações rápidas (⌘K)
    ========================================================== */
-const NT = { open: false, day: null, dayFromRep: false, cat: null, due: null, repeat: 'none', target: null, drawer: false, sec: null, ring: null };
+const NT = { open: false, day: null, dayFromRep: false, cat: null, due: null, repeat: 'none', target: null, repEnd: '', drawer: false, sec: null, ring: null };
 let ntEditor = null;
 
 /* ---------- geometria do anel (Cape · desk-dia4) ---------- */
@@ -65,6 +65,21 @@ function ringSlots() {
     out[4] = { t: 'Escolher', s: 'calendário', soft: true, sel: !NT.dueSteps && !!NT.due, run: () => openMonthRing() };
     out[7] = { t: 'Sem prazo', soft: true, big: true, sel: !hasNtDue(), run: () => setNT({ due: null, dueSteps: null }) };
     return { ctx: ['Prazo', hasNtDue() ? dueLabel() : 'Sem prazo'], out };
+  }
+  /* repete · Termina (Cape R7): passo opcional depois de escolher a repetição */
+  if (R.sub === 'end') {
+    const base = { repeat: NT.repeat, target: NT.target, start_date: NT.day || t };
+    const prev = end => { const l = Recurrence.lastDate({ ...base, rep_end: end }); return l ? `até ${dayShort(l)}` : 'nenhuma vez'; };
+    const plusM = m => { const d = parse(base.start_date); const x = new Date(d.getFullYear(), d.getMonth() + m, 1); x.setDate(Math.min(d.getDate(), new Date(x.getFullYear(), x.getMonth() + 1, 0).getDate())); return ymd(addDays(x, -1)); };
+    const opt = (end, title) => ({ t: title, s: prev(end), sel: NT.repEnd === end, run: () => setNtEnd(end) });
+    out[7] = { t: 'Sempre', s: 'não tem fim', soft: true, sel: !NT.repEnd, run: () => setNtEnd('') };
+    out[8] = opt(`date:${plusM(1)}`, 'Por 1 mês');
+    out[9] = opt(`date:${plusM(3)}`, 'Por 3 meses');
+    const isDate = NT.repEnd.startsWith('date:') && ![`date:${plusM(1)}`, `date:${plusM(3)}`].includes(NT.repEnd);
+    out[6] = { t: 'Até uma data', s: isDate ? prev(NT.repEnd) : 'calendário', soft: true, sel: isDate, run: () => { NT.ring.endPick = true; openMonthRing(); } };
+    if (NT.repeat !== 'xweek') [[1, 4], [2, 8], [3, 10], [4, 12]].forEach(([k, n]) => { out[k] = opt(`count:${n}`, `${n} vezes`); });
+    else [1, 2, 3, 4].forEach(k => { out[k] = { t: '—', s: '', soft: true, empty: true }; });
+    return { ctx: ['Termina', ntEndLabel() || 'Sempre'], out };
   }
   /* repete */
   if (R.sub === 'xweek' || R.sub === 'xday') {
@@ -195,6 +210,13 @@ function paintRing() {
 }
 function openRing(field) {
   closePop();
+  /* Repete já escolhido: R (ou tocar em Repete) troca o anel para Termina, e de novo volta para Repete */
+  if (field === 'repeat' && NT.repeat !== 'none') {
+    const onRep = NT.ring && NT.ring.field === 'repeat';
+    NT.ring = { field, sub: onRep && NT.ring.sub === 'end' ? null : 'end' };
+    $('nt-title').blur();
+    return paintRing();
+  }
   if (NT.ring && NT.ring.field === field && !NT.ring.sub) return closeRing();
   NT.ring = { field, sub: null };
   $('nt-title').blur();
@@ -265,15 +287,26 @@ function setDue(ds) {
   NT.repeat = 'none'; NT.target = null;
   closeRing();
 }
+function setNtEnd(end) { NT.repEnd = end; closeRing(); }
+function ntEndLabel() {
+  if (NT.repeat === 'none' || !NT.repEnd) return '';
+  const e = Recurrence.endOf({ rep_end: NT.repEnd });
+  if (!e) return '';
+  if (e.type === 'count') return `${e.value} vezes`;
+  const d = parse(e.value); return `até ${d.getDate()} ${MON[d.getMonth()]}`;
+}
 function setRepeat(rep, target = null) {
   NT.repeat = rep; NT.target = target;
+  if (rep === 'none' || (rep === 'xweek' && NT.repEnd.startsWith('count:'))) NT.repEnd = '';
   if (NT.dayFromRep && rep !== 'monthly' && rep !== 'yearly') { NT.day = todayStr(); NT.dayFromRep = false; }
   if (rep !== 'none') { if (!NT.day) NT.day = todayStr(); NT.due = null; NT.dueSteps = null; }
   closeRing();
 }
 function ntRepeatLabel() {
   if (NT.repeat === 'none') return '';
-  return repeatLabel({ repeat: NT.repeat, target: NT.target, start_date: NT.day || todayStr() });
+  const l = repeatLabel({ repeat: NT.repeat, target: NT.target, start_date: NT.day || todayStr() });
+  const e = ntEndLabel();
+  return e ? `${l} · ${e}` : l;
 }
 function newCatPrompt() {
   const anchor = document.querySelector('#nt-chips [data-f="cat"]');
@@ -296,13 +329,13 @@ function openNew(preset = {}) {
   const draft = store('draft');
   const t = todayStr();
   const defDay = S.prefs.defaultDay === 'none' ? '' : t;
-  Object.assign(NT, { day: defDay, cat: S.cat || null, due: null, dueSteps: null, dueTime: '', repeat: 'none', target: null, drawer: false, sec: null, ring: null, fromDraft: false });
+  Object.assign(NT, { day: defDay, cat: S.cat || null, due: null, dueSteps: null, dueTime: '', repeat: 'none', target: null, repEnd: '', drawer: false, sec: null, ring: null, fromDraft: false });
   if (preset.day !== undefined) NT.day = preset.day === 'none' ? '' : preset.day;
   $('nt-title').value = '';
   $('nt-start').value = preset.time || ''; $('nt-end').value = preset.endTime || '';
   ntEditor.load([]);
   if (draft && draft.title && preset.day === undefined && !preset.time) {
-    Object.assign(NT, { day: draft.day ?? NT.day, cat: draft.cat && CATS[draft.cat] ? draft.cat : null, due: draft.due || null, dueSteps: draft.dueSteps || null, dueTime: draft.dueTime || '', repeat: draft.repeat || 'none', target: draft.target || null, fromDraft: true });
+    Object.assign(NT, { day: draft.day ?? NT.day, cat: draft.cat && CATS[draft.cat] ? draft.cat : null, due: draft.due || null, dueSteps: draft.dueSteps || null, dueTime: draft.dueTime || '', repeat: draft.repeat || 'none', target: draft.target || null, repEnd: draft.repEnd || '', fromDraft: true });
     $('nt-title').value = draft.title;
     $('nt-start').value = draft.start || ''; $('nt-end').value = draft.end || '';
     if (draft.content && draft.content.length) ntEditor.load(draft.content);
@@ -319,7 +352,7 @@ function openNew(preset = {}) {
   setTimeout(() => { const ti = $('nt-title'); ti.focus(); ti.setSelectionRange(ti.value.length, ti.value.length); }, 30);
 }
 function ntSnapshot() {
-  return { title: $('nt-title').value.trim(), day: NT.day, cat: NT.cat, due: NT.due, dueSteps: NT.dueSteps, dueTime: NT.dueTime, repeat: NT.repeat, target: NT.target, start: $('nt-start').value, end: $('nt-end').value, content: ntEditor.serialize().blocks, at: Date.now() };
+  return { title: $('nt-title').value.trim(), day: NT.day, cat: NT.cat, due: NT.due, dueSteps: NT.dueSteps, dueTime: NT.dueTime, repeat: NT.repeat, target: NT.target, repEnd: NT.repEnd, start: $('nt-start').value, end: $('nt-end').value, content: ntEditor.serialize().blocks, at: Date.now() };
 }
 function closeNew(saveDraft) {
   const snap = ntSnapshot();
@@ -396,6 +429,7 @@ async function createNew() {
   else { fd.append('time', day ? s : ''); fd.append('end_time', day && s ? (e && e > s ? e : blockEnd(s)) : ''); }
   fd.append('repeat', day ? NT.repeat : 'none');
   if (NT.target) fd.append('target', NT.target);
+  if (day && NT.repeat !== 'none' && NT.repEnd) fd.append('rep_end', NT.repEnd);
   fd.append('priority', q.prio ? 2 : 1);
   fd.append('nag', S.prefs.nagDefault ? '1' : '0');
   fd.append('category', cat);

@@ -73,6 +73,11 @@ function plainText(blocks) {
 const CAT_RE = /^[a-z0-9_]{1,24}$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+function cleanRepEnd(v, fallback) {
+  if (v === undefined) return fallback;
+  return typeof v === 'string' && R.END_RE.test(v) && !/^count:0+$/.test(v) ? v : null;
+}
+const setRepEnd = (id, repeat, v) => db.prepare('UPDATE items SET rep_end = ? WHERE id = ?').run(repeat === 'none' ? null : v, id);
 function cleanCategory(v, fallback) {
   if (v === undefined) return fallback;
   return typeof v === 'string' && CAT_RE.test(v) ? v : null;
@@ -179,6 +184,7 @@ router.post('/', upload.array('photos', 6), (req, res) => {
   `).run(req.userId, kind, title, plainText(blocks), JSON.stringify(blocks), start, end, time, endTime, repeat, priority, nag, category, duration, horizon, target, new Date().toISOString());
 
   const itemId = info.lastInsertRowid;
+  setRepEnd(itemId, repeat, cleanRepEnd(b.rep_end, null));
   const ins = db.prepare('INSERT INTO attachments (item_id, user_id, path, original_name, block_id) VALUES (?, ?, ?, ?, ?)');
   for (const blk of blocks.filter(x => x.type === 'img')) {
     ins.run(itemId, req.userId, blk.src, null, blk.id || null);
@@ -226,6 +232,8 @@ router.put('/:id', upload.array('photos', 6), (req, res) => {
     schedAt(cur, { kind: putKind, start_date: start, end_date: end, time: start ? time : null, end_time: start ? endTime : null, repeat, nag }),
     req.params.id, req.userId
   );
+
+  setRepEnd(cur.id, repeat, cleanRepEnd(b.rep_end, cur.rep_end));
 
   // reconcilia anexos: apaga do disco as imagens que saíram do conteúdo
   const keep = new Set(blocks.filter(x => x.type === 'img').map(x => x.src));
@@ -279,6 +287,7 @@ router.patch('/:id', (req, res) => {
     cleanCategory(b.category, cur.category), cleanDuration(b.duration, cur.duration),
     start ? null : cleanHorizon(b.horizon, cur.horizon), cleanTarget(b.target, cur.target),
     schedAt(cur, { kind, start_date: start, end_date: end, time, end_time: endTime, repeat, nag }), cur.id, req.userId);
+  setRepEnd(cur.id, repeat, cleanRepEnd(b.rep_end, cur.rep_end));
   const item = db.prepare('SELECT * FROM items WHERE id = ?').get(cur.id);
   res.json({ item: attachFiles([item], req.userId)[0] });
 });

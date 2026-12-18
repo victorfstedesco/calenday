@@ -3,7 +3,12 @@
 Cada publicação sobe a versão no `package.json` e ganha uma linha aqui.
 O app mostra a versão e o build (commit no ar) em Mais e em Ajustes.
 
-## 1.6.0 — 15 dez 2026
+## 1.6.1 — 18 dez 2026
+- Repete: escolher até quando repete (Sempre, depois de N vezes ou até uma data), com medidor no painel, "até …", "últimas N" e "última vez" nas linhas, e tarefa encerrada com Reabrir, Estender e Mais N vezes.
+- Todo mês: concluir antes do dia agora mostra "Concluir dom, 10 jan" e a tarefa aparece em Concluídas como "feita antes do dia", com Reabrir.
+- Pop com cantos retos e movimento novo (abre do gatilho, sem animação pelo teclado).
+
+## 1.6.0 — 15 dez 2026 · c8ff926 (PR #8, #9)
 - Notas: várias notas por tarefa, abre e fecha como lista, fotos (inclusive colando imagem), copiar todos os tópicos de uma vez.
 - Dia: linha do tempo com zoom que corre de lado como carrossel e acompanha a linha do agora (botão "Agora" quando você sai dela); nomes nunca cortados; sem as bolinhas de "N vezes ao dia".
 - Semana: dias bem divididos, itens como linhas; dias passados mostram repetições que ficaram sem marcar.

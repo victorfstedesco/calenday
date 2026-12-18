@@ -79,6 +79,7 @@ function openCalStep(pop, opts) {
   }
   function preview() {
     if (st.err) return `<span class="no"><b>${st.err}</b></span>`;
+    if (opts.preview) return st.pick ? opts.preview(st.pick) : '<small>Escolha o último dia</small>';
     if (!st.pick) return `<small>${due ? 'Escolha o prazo' : 'Escolha um dia'}</small>`;
     if (due) { const n = diffDays(base, st.pick); return `<b>${n === 0 ? 'Mesmo dia' : `+${n} dia${n === 1 ? '' : 's'}`}</b><small>${calLong(st.pick)}</small>`; }
     const n = diffDays(t, st.pick), ld = loadOf(st.pick);

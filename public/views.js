@@ -84,6 +84,7 @@ function rowMeta(it, ds, opts = {}) {
   } else if (isRepeating(it) && !opts.compact) {
     bits.push(`<span class="s">${ic('repeat', 's12')}${repeatLabel(it)}</span>`);
   }
+  { const et = isRepeating(it) && !opts.compact ? endTag(it, ds) : ''; if (et) bits.push(et); }
   if (opts.showCat && catKey(it)) bits.push(catOf(it).n);
   const cl = checklist(it);
   if (cl) bits.push(`<span class="s">${ic('done', 's12')}${cl.done}/${cl.total}</span>`);
@@ -592,7 +593,8 @@ function weekItem(it, ds, cont) {
   else if (it.time && it.end_time) sub.push(`${it.time} – ${it.end_time}`);
   if (perDay(it)) sub.push(`${countOn(it, ds)} de ${perDay(it)}`);
   else if (isRepeating(it)) sub.push(`${ic('repeat', 's12')}${repeatLabel(it)}`);
-  else if (durationOf(it) && !done) sub.push(`~${fmtDur(durationOf(it))}`);
+  if (isRepeating(it) && !done) { const et = endTag(it, ds); if (et) sub.push(et); }
+  if (!isRepeating(it) && !perDay(it) && durationOf(it) && !done) sub.push(`~${fmtDur(durationOf(it))}`);
   return `<div class="tk${done ? ' done' : ''}${sel ? ' sel' : ''}" data-id="${it.id}" data-ds="${ds}"${drag ? ' draggable="true"' : ''} style="--cc:${c.c}">
     <button class="chk${done ? ' done' : ''}" data-act="check" aria-label="Concluir">${CHECK}</button>
     <span class="x"><b>${esc(it.title)}</b>${sub.length ? `<small>${sub.join('<span class="dot">·</span>')}</small>` : ''}</span>
@@ -859,7 +861,8 @@ function renderDone(root) {
   const ms = t.slice(0, 8) + '01';
   const from = S.doneRange === 'week' ? ws : S.doneRange === 'month' ? ms : '0000-01-01';
   const q = normTxt(S.doneQuery);
-  const list = completionsIn(from, t).filter(x => (!S.cat || catKey(x.it) === S.cat) && (!S.donePrio || x.it.priority === 2) && (!q || normTxt(x.it.title).includes(q)));
+  // repetição concluída antes do dia (ex.: pagar dia 10 adiantado) aparece no topo em qualquer período, para dar para reabrir
+  const list = completionsIn(from, '9999-12-31').filter(x => (!S.cat || catKey(x.it) === S.cat) && (!S.donePrio || x.it.priority === 2) && (!q || normTxt(x.it.title).includes(q)));
   const weekN = completionsIn(ws, t).length;
   let h = isMob() ? `${backToMore()}<header class="top"><div><h1>Concluídas</h1></div></header>${doneStripHtml()}` : '';
   if (!isMob()) h += `<header class="top"><div><h1>Concluídas<em>${weekN} esta semana</em></h1><p>O que você já tirou da frente. Dá para reabrir qualquer uma.</p></div>
@@ -880,7 +883,7 @@ function renderDone(root) {
     const missed = dayAll.filter(it => !isDone(it, ds) && !isRepeating(it)).length;
     const key = 'd' + ds;
     const mini = xs.slice(0, 6).map(x => `<i style="background:${cc(x.it)}"></i>`).join('');
-    const status = dayAll.length && dayAll.every(it => isDone(it, ds)) ? 'dia completo' : `${xs.length} de ${Math.max(xs.length, dayAll.length)}${missed ? ` · ${missed} passou para ${diffDays(ds, t) === 1 ? 'hoje' : 'depois'}` : ''}`;
+    const status = ds > t ? '' : dayAll.length && dayAll.every(it => isDone(it, ds)) ? 'dia completo' : `${xs.length} de ${Math.max(xs.length, dayAll.length)}${missed ? ` · ${missed} passou para ${diffDays(ds, t) === 1 ? 'hoje' : 'depois'}` : ''}`;
     if (ds < ws && !S.expanded.has(key) && shown > 12) {
       h += `<button class="coll" data-toggle="${key}"><span class="l">${ic('right', 'chev s14')}${cap(dayShort(ds))}</span><span class="r"><span class="mini">${mini}</span>${xs.length} feita${xs.length === 1 ? '' : 's'}</span></button>`;
       continue;
@@ -894,6 +897,8 @@ function renderDone(root) {
         const n = (it.completions || []).filter(c => c <= ds).length;
         if (n > 1) pills.push(`<span class="pill g">${n}ª vez</span>`);
       }
+      if (ds > t) pills.push(`<span class="pill g">feita antes do dia</span>`);
+      if (isEnded(it) && ds === doneDate(it)) { const all = endDates(it), dn = new Set(it.completions || []); pills.push(`<span class="pill">repetição encerrada · ${all.filter(d => dn.has(d)).length} de ${all.length}</span>`); }
       if (!isRepeating(it) && it.start_date && it.start_date < ds) pills.push(`<span class="pill">${ic('repeat', 's12')}veio de ${relDay(it.start_date)}</span>`);
       const meta = [catKey(it) ? `<span class="s">${catOf(it).n}</span>` : '', ...pills, perDay(it) ? `${countOn(it, ds)}× no dia` : ''].filter(Boolean);
       h += `<div class="row done" data-id="${it.id}" data-ds="${ds}" style="--cc:${cc(it)}">
@@ -1155,7 +1160,17 @@ function detailProps(it, ds) {
     : isUndated(it) ? { html: 'Fica em Sem data <small>· nada atrasa aqui</small>' }
     : it.kind === 'event' ? { html: 'Fica no dia <small>· compromisso com hora</small>' }
     : S.prefs.rollover === 'undated' ? { html: 'Vai para Sem data <small>· sem aviso de atraso</small>' } : { html: 'Passa para amanhã <small>· sem aviso de atraso</small>' };
-  return `<div class="props">${P('cal', 'Dia', dia, 'day')}${second}${P('hourglass', 'Duração', dur, 'dur')}${P('repeat', 'Repete', rep, 'repeat')}${P('tag', 'Categoria', cat, 'cat')}${hasDue(it) ? '' : P('bell', 'Se não der', fail, 'nag')}</div>`;
+  return `<div class="props">${P('cal', 'Dia', dia, 'day')}${second}${P('hourglass', 'Duração', dur, 'dur')}${P('repeat', 'Repete', rep, 'repeat')}${isRepeating(it) ? P('done', 'Termina', endProp(it), 'end') : ''}${P('tag', 'Categoria', cat, 'cat')}${hasDue(it) ? '' : P('bell', 'Se não der', fail, 'nag')}</div>`;
+}
+function endProp(it) {
+  const e = repEnd(it);
+  if (!e) return { html: 'Sempre' };
+  const ds = endDates(it), l = lastOf(it);
+  if (!l) return { html: `${endLabel(it)} <small>não cabe nenhuma vez</small>` };
+  if (isEnded(it)) return { html: `<span class="tag endt">Encerrada</span>${endMeter(it, { dates: ds, gray: true })}<small>última ${dayShort(l)}</small>` };
+  const done = new Set(it.completions || []);
+  const n = ds.filter(d => done.has(d)).length;
+  return { html: `${endLabel(it)}${endMeter(it, { dates: ds })}<small>${plural(n, 'feita', 'feitas')} · até ${dayShort(l)}</small>` };
 }
 function checklistHtml(it) {
   const todos = todosOf(it);

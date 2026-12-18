@@ -1,6 +1,6 @@
 {
   "name": "calenday",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "description": "Calendario e demandas com push e email",
   "main": "server.js",
   "scripts": {

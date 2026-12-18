@@ -210,6 +210,60 @@ function missedDays(it, back = 7) {
   }
   return out;
 }
+/* ---------- Termina (fim da repetição) ---------- */
+const repEnd = it => isRepeating(it) ? Recurrence.endOf(it) : null;
+const lastOf = it => repEnd(it) ? Recurrence.lastDate(it) : null;
+/* encerrada: já passou o dia da última vez */
+const isEnded = it => { const l = lastOf(it); return l !== null && l < todayStr(); };
+/* datas de todas as vezes (do Dia da tarefa até a última) */
+function endDates(it) {
+  const l = lastOf(it);
+  if (!l) return [];
+  return Recurrence.occurrencesBetween({ ...it, rep_end: null }, it.start_date, l, 2000);
+}
+/* quantas vezes faltam a partir de ds (inclusive) */
+function endLeft(it, ds) {
+  const l = lastOf(it);
+  if (l === null) return Infinity;
+  if (!l || ds > l) return 0;
+  return Recurrence.countUntil(it, l) - Recurrence.countUntil(it, shift(ds, -1));
+}
+/* prévia de um fim ainda não salvo: { last, total } */
+function endPreview(it, end) {
+  const x = { ...it, rep_end: end };
+  const last = Recurrence.lastDate(x);
+  return { last, total: last ? Recurrence.countUntil(x, last) : 0 };
+}
+/* "10 vezes" · "Até 29 mar" · "Sempre" */
+function endLabel(it) {
+  const e = repEnd(it);
+  if (!e) return 'Sempre';
+  if (e.type === 'count') return `${e.value} ${e.value === 1 ? 'vez' : 'vezes'}`;
+  const d = parse(e.value);
+  return `Até ${d.getDate()} ${MON[d.getMonth()]}`;
+}
+/* medidor: um quadrado por vez (cheio = feita, contorno = a próxima, vazio = falta); acima de 30 vira barra */
+function endMeter(it, opts = {}) {
+  const ds = opts.dates || endDates(it);
+  if (!ds.length) return '';
+  const done = new Set(it.completions || []);
+  const t = todayStr();
+  const n = ds.filter(d => done.has(d)).length;
+  const cls = `emeter${opts.gray ? ' gray' : ''}`;
+  if (ds.length > 30) return `<span class="${cls} bar"><i style="width:${Math.round(n / ds.length * 100)}%"></i></span>`;
+  const next = opts.gray ? null : ds.find(d => d >= t && !done.has(d));
+  return `<span class="${cls}">${ds.map(d => `<i class="${opts.gray || done.has(d) ? 'mf' : d === next ? 'mn' : ''}"></i>`).join('')}</span>`;
+}
+/* texto curto nas linhas: "até 31 jan" · "últimas 2" · "última vez" */
+function endTag(it, ds) {
+  const l = lastOf(it);
+  if (!l || isEnded(it)) return '';
+  const left = endLeft(it, ds || todayStr());
+  if (left === 1) return '<b class="endw">última vez</b>';
+  if (left > 1 && left <= 3) return `<b class="endw">últimas ${left}</b>`;
+  const d = parse(l);
+  return `até ${d.getDate()} ${MON[d.getMonth()]}`;
+}
 const doneDate = it => (it.completions || []).slice().sort().pop();
 /* hora em que foi dado como feito (Feita às 07:40) */
 function doneAt(it, ds) {

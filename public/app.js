@@ -243,7 +243,7 @@ async function doneFromDetail(it, ds, el) {
   if (!was) {
     const r = el && el.getBoundingClientRect();
     if (r) leafBurst(r.left + 20, r.top + r.height / 2, [catOf(it).c, '#2F8A57', '#7DB894']);
-    toast(`${it.title} concluída`, { label: 'Desfazer', fn: async () => { await setDone(it, d, false); updateGalho(); render(); } });
+    toast(d > todayStr() ? `${it.title} · adiantada` : `${it.title} concluída`, { label: 'Desfazer', fn: async () => { await setDone(it, d, false); updateGalho(); render(); } });
   }
   updateGalho(); render();
   if (!was) maybeCloseDay();
@@ -254,7 +254,7 @@ async function doneFromDetail(it, ds, el) {
    ========================================================== */
 async function patchItem(id, body, msg) {
   const before = byId(id);
-  const snap = before && { start_date: before.start_date || '', end_date: before.end_date || '', time: before.time || '', end_time: before.end_time || '', repeat: before.repeat || 'none', kind: before.kind, horizon: before.horizon || null, category: before.category || '', priority: before.priority, duration: before.duration || '', target: before.target || null, nag: !!before.nag };
+  const snap = before && { start_date: before.start_date || '', end_date: before.end_date || '', time: before.time || '', end_time: before.end_time || '', repeat: before.repeat || 'none', kind: before.kind, horizon: before.horizon || null, category: before.category || '', priority: before.priority, duration: before.duration || '', target: before.target || null, nag: !!before.nag, rep_end: before.rep_end || '' };
   try {
     const { item } = await api(`/items/${id}`, { method: 'PATCH', json: body });
     putLocal(item);
@@ -280,7 +280,7 @@ function monthEnd(off = 0) { const d = new Date(); return ymd(new Date(d.getFull
 
 /* ---------- popover ---------- */
 function openPop(anchor, html, onPick, opts = {}) {
-  closePop();
+  closePop(true);
   const layer = $('pop-layer');
   layer.innerHTML = `<div class="pop-scrim"></div><div class="pop${opts.cls ? ' ' + opts.cls : ''}">${html}</div>`;
   const pop = layer.querySelector('.pop');
@@ -291,6 +291,11 @@ function openPop(anchor, html, onPick, opts = {}) {
   let top = r.bottom + 6;
   if (top + h > innerHeight - 8) top = Math.max(8, r.top - h - 6);
   pop.style.left = left + 'px'; pop.style.top = top + 'px';
+  /* movimento: cresce a partir do canto do gatilho; pelo teclado abre na hora; troca de passo é crossfade */
+  pop.style.transformOrigin = `${opts.alignRight ? 'right' : 'left'} ${top < r.top ? 'bottom' : 'top'}`;
+  if (opts.step) pop.classList.add('step');
+  else if (lastInputKb) pop.classList.add('kb');
+  else { pop.classList.add('pre'); requestAnimationFrame(() => requestAnimationFrame(() => pop.classList.remove('pre'))); }
   layer.querySelector('.pop-scrim').onclick = closePop;
   pop.addEventListener('click', e => {
     const b = e.target.closest('[data-pick]');
@@ -315,7 +320,24 @@ function openPop(anchor, html, onPick, opts = {}) {
   if (first && opts.focus !== false) first.focus({ preventScroll: true });
   return pop;
 }
-function closePop() { $('pop-layer').innerHTML = ''; }
+let lastInputKb = false;
+addEventListener('keydown', () => { lastInputKb = true; }, true);
+addEventListener('pointerdown', () => { lastInputKb = false; }, true);
+/* fecha em 120 ms só com opacidade (uma cópia some enquanto o resto segue) */
+function closePop(silent) {
+  const layer = $('pop-layer');
+  const pop = layer.querySelector('.pop');
+  if (pop && !silent && !lastInputKb && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    const ghost = pop.cloneNode(true);
+    ghost.classList.remove('pre', 'step', 'kb');
+    ghost.style.pointerEvents = 'none';
+    ghost.style.zIndex = getComputedStyle(layer).zIndex;
+    document.body.appendChild(ghost);
+    requestAnimationFrame(() => ghost.classList.add('out'));
+    setTimeout(() => ghost.remove(), 160);
+  }
+  layer.innerHTML = '';
+}
 const popOpen = () => !!$('pop-layer').querySelector('.pop, .pal');
 
 const loadBars = ds => {
@@ -465,7 +487,7 @@ function openDuePop(anchor, it) {
     return keys(e);
   };
 }
-function repeatMenuHtml(cur, target, day) {
+function repeatMenuHtml(cur, target, day, endInfo) {
   const d = day ? parse(day) : new Date();
   const days = Recurrence.daysOf(cur);
   const rows = [['none', 'Não repete'], ['daily', 'Todo dia'], ['xday', 'N× por dia'], ['weekdays', 'Seg a sex'], ['weekly', `Toda ${DOW_LONG[d.getDay()]}`], ['xweek', 'N× por semana'], ['days', 'Escolher dias'], ['monthly', 'Todo mês'], ['yearly', 'Todo ano']];
@@ -473,7 +495,8 @@ function repeatMenuHtml(cur, target, day) {
   const sub = k => !isOn(k) ? (k === 'monthly' || k === 'yearly' ? 'escolher dia' : '')
     : k === 'xday' ? `${target}× por dia` : k === 'xweek' ? `${target || 1}× por semana` : k === 'days' ? daysLabel(days)
     : k === 'monthly' ? `dia ${d.getDate()}` : k === 'yearly' ? `${d.getDate()} ${MON[d.getMonth()]}` : '';
-  return `<div class="h"><span>Repete</span></div>${rows.map(([k, l], i) => optRow(k, l, sub(k), String(i), '', isOn(k))).join('')}`;
+  return `<div class="h"><span>Repete</span></div>${rows.map(([k, l], i) => optRow(k, l, sub(k), String(i), '', isOn(k))).join('')}`
+    + (cur !== 'none' && endInfo ? `<hr>${optRow('end', 'Termina', endInfo, 'F', `<span class="chev">${ic('right', 's14')}</span>`)}` : '');
 }
 function openNPop(anchor, title, from, to, cur, onPick) {
   const ns = []; for (let i = from; i <= to; i++) ns.push(i);
@@ -514,8 +537,9 @@ function openWeekDaysPop(anchor, it) {
   const paint = () => { pop.querySelector('.dv').textContent = sel.size ? daysLabel([...sel]) : ''; };
   paint();
 }
-function openRepeatPop(anchor, it) {
-  const pop = openPop(anchor, repeatMenuHtml(it.repeat || 'none', it.target, it.start_date), v => {
+function openRepeatPop(anchor, it, opts = {}) {
+  const pop = openPop(anchor, repeatMenuHtml(it.repeat || 'none', it.target, it.start_date, isRepeating(it) ? endLabel(it).toLowerCase() : ''), v => {
+    if (v === 'end') return openEndPop(anchor, it, { step: true });
     if (v === 'yearly') {
       const t = todayStr();
       return openCalStep(pop, { title: 'Todo ano', mode: 'day', cur: it.repeat === 'yearly' && it.start_date >= t ? it.start_date : null, btn: 'Repetir',
@@ -532,6 +556,85 @@ function openRepeatPop(anchor, it) {
     patchItem(it.id, { ...(v === 'none' ? {} : base), ...(v === 'none' ? {} : fix), repeat: v, target: null });
   });
 }
+/* ---------- Termina (Cape · Repetição · até quando, R1–R6) ---------- */
+const END_NS = [3, 4, 5, 6, 8, 10, 12, 15, 20, 24, 30];
+function setRepEnd(it, end, msg) { return patchItem(it.id, { rep_end: end || '' }, msg); }
+function openEndPop(anchor, it, o = {}) {
+  const e = repEnd(it);
+  const chev = `<span class="chev">${ic('right', 's14')}</span>`;
+  const countOk = it.repeat !== 'xweek';
+  const html = `<div class="h"><span>Termina</span></div>
+    ${optRow('always', 'Sempre', 'não tem fim', 'S', '', !e)}
+    ${countOk ? optRow('count', 'Depois de N vezes', e && e.type === 'count' ? endLabel(it) : 'sessões, aulas, tratamento', 'N', chev, !!e && e.type === 'count') : ''}
+    ${optRow('date', 'Até uma data', e && e.type === 'date' ? endLabel(it).replace('Até ', '') : 'escolher dia', 'D', chev, !!e && e.type === 'date')}`;
+  const pop = openPop(anchor, html, v => {
+    if (v === 'always') { closePop(); return setRepEnd(it, '', 'Repete sempre'); }
+    if (v === 'count') return openEndCountPop(anchor, it);
+    if (v === 'date') return openEndDateStep(pop, anchor, it);
+  }, { step: o.step, cls: 'endp' });
+}
+function openEndCountPop(anchor, it) {
+  const e = repEnd(it);
+  const cur = e && e.type === 'count' ? e.value : 0;
+  const keys = '1234567890'.split('');
+  const pop = openPop(anchor, `<div class="h"><button class="cbk" data-pick="back" aria-label="Voltar">‹</button><span>Depois de quantas vezes?</span></div>
+    <div class="gridp endn">${END_NS.map((n, i) => `<button class="${cur === n ? 'on' : ''}" data-pick="${n}"${keys[i] ? ` data-key="${keys[i]}"` : ''}>${n}</button>`).join('')}<button class="other${cur && !END_NS.includes(cur) ? ' on' : ''}" data-pick="other">${cur && !END_NS.includes(cur) ? cur : 'Outro'}</button></div>
+    <div class="endpv"></div>`, v => {
+    if (v === 'back') return openEndPop(anchor, it, { step: true });
+    if (v === 'other') return askOther();
+    closePop();
+    const n = Number(v);
+    const { last } = endPreview(it, `count:${n}`);
+    setRepEnd(it, `count:${n}`, last ? `Termina depois de ${n} vezes · ${dayShort(last)}` : `Termina depois de ${n} vezes`);
+  }, { step: true, cls: 'endp' });
+  const pv = pop.querySelector('.endpv');
+  const show = n => {
+    const x = { ...it, rep_end: `count:${n}` };
+    const { last } = endPreview(it, `count:${n}`);
+    const ds = last ? Recurrence.occurrencesBetween({ ...it, rep_end: null }, it.start_date, last, 2000) : [];
+    const done = new Set(it.completions || []);
+    pv.innerHTML = last ? `${endMeter(x, { dates: ds })}<small>${plural(ds.filter(d => done.has(d)).length, 'feita', 'feitas')} · até ${dayShort(last)}</small>` : '';
+  };
+  show(cur || 10);
+  pop.addEventListener('pointerover', ev => { const b = ev.target.closest('[data-pick]'); if (b && /^\d+$/.test(b.dataset.pick)) show(Number(b.dataset.pick)); });
+  pop.addEventListener('focusin', ev => { const b = ev.target.closest('[data-pick]'); if (b && /^\d+$/.test(b.dataset.pick)) show(Number(b.dataset.pick)); });
+  function askOther() {
+    const btn = pop.querySelector('.other');
+    btn.outerHTML = `<input class="other inp" id="endn-in" type="text" inputmode="numeric" maxlength="3" placeholder="N" value="${cur && !END_NS.includes(cur) ? cur : ''}">`;
+    const inp = pop.querySelector('#endn-in');
+    inp.focus();
+    inp.addEventListener('input', () => { inp.value = inp.value.replace(/\D/g, ''); const n = Number(inp.value); if (n >= 1) show(n); });
+    inp.addEventListener('keydown', ev => {
+      if (ev.key !== 'Enter') return;
+      ev.preventDefault();
+      const n = Number(inp.value);
+      if (!(n >= 1 && n <= 999)) return;
+      closePop();
+      setRepEnd(it, `count:${n}`, `Termina depois de ${n} vezes`);
+    });
+  }
+}
+function openEndDateStep(pop, anchor, it) {
+  const e = repEnd(it);
+  openCalStep(pop, {
+    title: 'Até uma data', mode: 'day', btn: 'Terminar aqui', cur: e && e.type === 'date' ? e.value : null,
+    preview: ds => {
+      const { last, total } = endPreview(it, `date:${ds}`);
+      if (!last) return '<span class="no"><b>Nenhuma vez até esse dia</b></span>';
+      return `<b>última vez ${dayShort(last)}</b><small>${plural(total, 'vez', 'vezes')} no total</small>`;
+    },
+    onDone: ds => { closePop(); const { last } = endPreview(it, `date:${ds}`); setRepEnd(it, `date:${ds}`, `Termina ${last ? dayShort(last) : dayShort(ds)}`); },
+    onBack: () => openEndPop(anchor, it, { step: true }),
+  });
+}
+/* encerrada: Mais N vezes a partir de hoje (o mesmo N) */
+function endMore(it) {
+  const e = repEnd(it);
+  const n = e && e.type === 'count' ? e.value : Math.max(1, endDates(it).length);
+  const before = Recurrence.countUntil(it, shift(todayStr(), -1));
+  return { n, end: `count:${before + n}` };
+}
+
 function openHorizonPop(anchor, cur, onPick) {
   openPop(anchor, `<div class="h"><span>Horizonte</span></div>${optRow('week', 'Esta semana', '', '1', '', cur === 'week')}${optRow('month', 'Este mês', '', '2', '', cur === 'month')}${optRow('someday', 'Algum dia', 'ideias soltas', '3', '', cur === 'someday')}`,
     v => { closePop(); onPick(v); });
@@ -782,8 +885,9 @@ function detailParts(it, ds) {
     cl: checklistHtml(it),
     hist: isRepeating(it) ? historyHtml(it) : '',
     act: activityHtml(it),
-    bar: `<div class="l">${isUndated(it) ? `<button class="ghost" data-dact="today">${ic('arrow', 's14')}Para hoje <kbd>H</kbd></button>` : `<button class="ghost" data-dact="tomorrow">${ic('arrow', 's14')}Para amanhã <kbd>T</kbd></button><button class="ghost" data-dact="undate">${ic('inbox', 's14')}Sem data <kbd>D</kbd></button>`}</div>
-      <div class="r"><button class="done-btn${done ? ' re' : ''}" data-dact="done">${done ? `${ic('undo', 's14')}Reabrir` : perDay(it) ? `${ic('plus', 's14')}Somar uma <kbd>X</kbd>` : `${ic('check', 's14')}Concluir <kbd>X</kbd>`}</button></div>`,
+    bar: isEnded(it) ? `<div class="l"><button class="ghost" data-dact="reopen-end">${ic('undo', 's14')}Reabrir</button></div>
+      <div class="r"><button class="ghost" data-dact="end">Estender…</button><button class="done-btn" data-dact="more-end">${ic('repeat', 's14')}Mais ${endMore(it).n} vezes</button></div>` : `<div class="l">${isUndated(it) ? `<button class="ghost" data-dact="today">${ic('arrow', 's14')}Para hoje <kbd>H</kbd></button>` : `<button class="ghost" data-dact="tomorrow">${ic('arrow', 's14')}Para amanhã <kbd>T</kbd></button><button class="ghost" data-dact="undate">${ic('inbox', 's14')}Sem data <kbd>D</kbd></button>`}</div>
+      <div class="r"><button class="done-btn${done ? ' re' : ''}" data-dact="done">${done ? `${ic('undo', 's14')}Reabrir` : perDay(it) ? `${ic('plus', 's14')}Somar uma <kbd>X</kbd>` : isRepeating(it) && (ds || todayStr()) > todayStr() ? `${ic('check', 's14')}Concluir ${dayShort(ds)} <kbd>X</kbd>` : `${ic('check', 's14')}Concluir <kbd>X</kbd>`}</button></div>`,
   };
 }
 function renderDetail() {
@@ -856,6 +960,9 @@ function detailAction(act, el) {
     case 'due': return openDuePop(el, it);
     case 'dur': return openDurPop(el, it.duration || 0, v => patchItem(it.id, { duration: v || '' }));
     case 'repeat': return openRepeatPop(el, it);
+    case 'end': return openEndPop(el, it);
+    case 'reopen-end': return setRepEnd(it, '', 'Reaberta · repete sempre');
+    case 'more-end': { const m = endMore(it); return setRepEnd(it, m.end, `Mais ${m.n} vezes`); }
     case 'cat': return openPop(el, catMenuHtml(catKey(it)), v => { closePop(); patchItem(it.id, { category: v === 'none' ? '' : v }); });
     case 'nag': return patchItem(it.id, { nag: !it.nag }, it.nag ? 'Não vai mais insistir' : 'Vai insistir a cada 30 min');
     case 'more': return openPop(el, `${optRow('prio', it.priority === 2 ? 'Tirar de principal' : 'Marcar como principal', 'aparece primeiro na lista', 'P', '', it.priority === 2)}
@@ -865,7 +972,7 @@ function detailAction(act, el) {
       closePop();
       if (v === 'prio') patchItem(it.id, { priority: it.priority === 2 ? 1 : 2 });
       if (v === 'nag') patchItem(it.id, { nag: !it.nag });
-      if (v === 'dup') quickCreate({ title: it.title, kind: it.kind, start_date: it.start_date || '', end_date: it.end_date || '', time: it.time || '', end_time: it.end_time || '', repeat: it.repeat || 'none', category: it.category || '', duration: it.duration || '', priority: it.priority, horizon: it.horizon || '', target: it.target || '', content: JSON.stringify((it.content || []).filter(b => b.type !== 'img')) }).then(n => { render(); openItem(n.id); toast('Duplicada'); }).catch(fail);
+      if (v === 'dup') quickCreate({ title: it.title, kind: it.kind, start_date: it.start_date || '', end_date: it.end_date || '', time: it.time || '', end_time: it.end_time || '', repeat: it.repeat || 'none', category: it.category || '', duration: it.duration || '', priority: it.priority, horizon: it.horizon || '', target: it.target || '', rep_end: it.rep_end || '', content: JSON.stringify((it.content || []).filter(b => b.type !== 'img')) }).then(n => { render(); openItem(n.id); toast('Duplicada'); }).catch(fail);
       if (v === 'del') deleteItem(it);
     }, { alignRight: true });
   }

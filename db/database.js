@@ -135,6 +135,8 @@ for (const [col, ddl] of [
 for (const [col, ddl] of [
   ['horizon', "ALTER TABLE items ADD COLUMN horizon TEXT"],
   ['target',  "ALTER TABLE items ADD COLUMN target INTEGER"],
+  // fim da repetição: 'date:AAAA-MM-DD' | 'count:N'; vazio = Sempre
+  ['rep_end', "ALTER TABLE items ADD COLUMN rep_end TEXT"],
 ]) {
   if (!db.prepare("PRAGMA table_info(items)").all().map(c => c.name).includes(col)) db.exec(ddl);
 }

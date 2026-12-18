@@ -773,12 +773,22 @@ h1 em{font-style:normal;font-size:17px;color:var(--ink-3);font-weight:400;margin
 /* ============ popovers ============ */
 #pop-layer{position:relative;z-index:110}
 .pop-scrim{position:fixed;inset:0}
-.pop{position:fixed;width:300px;padding:6px;border-radius:12px;background:var(--surface);box-shadow:var(--float);animation:pop .15s var(--ease-out);max-height:calc(100vh - 16px);overflow-y:auto}
+.pop{position:fixed;width:300px;padding:6px;border-radius:0;background:var(--surface);box-shadow:var(--float);max-height:calc(100vh - 16px);overflow-y:auto;transition:opacity .16s var(--ease-out),transform .16s var(--ease-out)}
+/* abre a partir do gatilho (transform-origin vem do JS); pelo teclado abre na hora */
+.pop.pre{opacity:0;transform:scale(.97)}
+.pop.kb{transition:none}
+/* troca de passo dentro do pop: crossfade com blur, sem deslizar */
+.pop.step{transition:none;animation:popstep .15s var(--ease-out)}
+@keyframes popstep{from{opacity:0;filter:blur(2px)}}
+.pop.out{transition:opacity .12s ease;opacity:0;pointer-events:none}
 @keyframes pop{from{opacity:0;transform:scale(.96)}}
+@media (prefers-reduced-motion:reduce){.pop.pre{transform:none}.pop.step{animation:fade .15s}}
 @keyframes fade{from{opacity:0}}
 .pop .h{display:flex;justify-content:space-between;padding:8px 10px 6px;font-size:12px;font-weight:600;color:var(--ink-3);letter-spacing:.04em;text-transform:uppercase}
-.opt{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:8px;font-size:14px;font-weight:500;width:100%;text-align:left}
-.opt.on,.opt:focus-visible{background:var(--side);outline:none}
+.opt{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:0;font-size:14px;font-weight:500;width:100%;text-align:left}
+.opt:focus-visible{background:var(--side);outline:none}
+.opt.on{background:var(--saude-t);outline:none}
+.opt.on .w>span:first-child::after{content:' ✓';color:var(--saude);font-weight:700}
 @media (hover:hover){.opt:hover{background:var(--side)}}
 .opt .w{flex:1;display:flex;flex-direction:column;gap:1px;min-width:0}
 .opt .w small{font-size:12px;color:var(--ink-3);font-weight:400}
@@ -789,7 +799,7 @@ h1 em{font-style:normal;font-size:17px;color:var(--ink-3);font-weight:400;margin
 .load.light i{background:var(--saude);opacity:.55}
 .pop hr{border:0;height:1px;background:var(--hair-2);margin:4px 6px}
 .pop .gridp{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:4px}
-.pop .gridp button{padding:8px;border-radius:8px;font-size:13.5px;font-weight:500;text-align:center;box-shadow:var(--ring)}
+.pop .gridp button{padding:8px;border-radius:0;font-size:13.5px;font-weight:500;text-align:center;box-shadow:var(--ring)}
 .pop .gridp button.on{background:var(--saude-t);box-shadow:inset 0 0 0 1.5px var(--saude);color:#1D4D33}
 .pop .h .dv{text-transform:none;letter-spacing:0;color:var(--ink-2)}
 .pop .gridp.due button{position:relative}
@@ -798,6 +808,29 @@ h1 em{font-style:normal;font-size:17px;color:var(--ink-3);font-weight:400;margin
 /* Escolher dia (Cape · Componentes · Calendário) */
 .pop .opt .chev{font-size:18px;line-height:1;color:var(--ink-3);margin-right:2px}
 .pop.cal{width:300px;outline:0}
+/* Termina (Cape · Repetição · até quando) */
+.pop .h .cbk{font-size:18px;line-height:1;color:var(--ink-3);margin-right:6px;padding:0 4px}
+.pop .h:has(.cbk){justify-content:flex-start}
+.pop .gridp.endn{grid-template-columns:repeat(4,1fr)}
+.pop .gridp.endn button,.pop .gridp.endn input{font-variant-numeric:tabular-nums}
+.pop .gridp.endn input.other{height:auto;min-width:0;width:100%;text-align:center;padding:8px 4px;border:0;border-radius:0;box-shadow:inset 0 0 0 1.5px var(--saude);font-size:13.5px;font-weight:600;outline:0}
+.pop .endpv{display:flex;flex-direction:column;gap:6px;padding:10px 10px 6px;min-height:44px}
+.pop .endpv small{font-size:12px;color:var(--ink-3)}
+.emeter{display:inline-flex;flex-wrap:wrap;gap:2px;vertical-align:middle;margin:0 8px;max-width:100%}
+.emeter i{width:9px;height:6px;background:var(--hair)}
+.emeter i.mf{background:var(--saude);animation:mfill .2s var(--ease-out)}
+.emeter i.mn{background:transparent;box-shadow:inset 0 0 0 1.5px var(--saude)}
+.emeter.gray i,.emeter.gray i.mf{background:var(--ink-3);animation:none}
+.emeter.bar{display:inline-block;width:120px;height:6px;background:var(--hair)}
+.emeter.bar i{display:block;height:100%;width:0;background:var(--saude)}
+.emeter.gray.bar i{background:var(--ink-3)}
+@keyframes mfill{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0)}}
+@media (prefers-reduced-motion:reduce){.emeter i.mf{animation:none}}
+.tag.endt{background:var(--side);color:var(--ink-2);font-weight:600}
+.endw{color:var(--casa);font-weight:600}
+.ghost:active,.done-btn:active,.pop .gridp button:active,.opt:active{transform:scale(.97)}
+.ghost,.done-btn,.pop .gridp button,.opt{transition:transform .12s var(--ease-out)}
+@media (prefers-reduced-motion:reduce){.ghost:active,.done-btn:active,.pop .gridp button:active,.opt:active{transform:none}}
 .ctp{display:flex;align-items:center;gap:8px;padding:6px 6px 8px}
 .ctp span{font-size:12px;font-weight:600;color:var(--ink-3);text-transform:uppercase;letter-spacing:.06em}
 .cbk{display:flex;align-items:center;gap:4px;background:var(--side);border-radius:7px;padding:4px 6px;font-size:15px;line-height:12px;color:var(--ink-2)}
